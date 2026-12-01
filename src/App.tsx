@@ -1,10 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
+import { CheckCircle2, AlertTriangle, X } from 'lucide-react';
 import {
-  INITIAL_USERS,
-  INITIAL_PRODUCTS,
-  INITIAL_CUSTOMERS,
-  INITIAL_SALES,
-  INITIAL_CASH_SESSION,
   INITIAL_CASH_MOVEMENTS,
   INITIAL_KARDEX_MOVEMENTS,
 } from './data/mockData';
@@ -13,6 +9,7 @@ import {
   Customer,
   Sale,
   User,
+  CategoryRecord,
   CashSession,
   CashMovement,
   KardexMovement,
@@ -37,39 +34,100 @@ import { VoucherModal } from './modals/VoucherModal';
 import { StockAdjustmentModal } from './modals/StockAdjustmentModal';
 import { BlindCashCountModal } from './modals/BlindCashCountModal';
 import { NewCustomerModal } from './modals/NewCustomerModal';
+import { ProductFormModal } from './modals/ProductFormModal';
 import { LoginView } from './views/LoginView';
 import { getDefaultTab, canAccessTab, can } from './auth/permissions';
+import { authService } from './services/api/authService';
+import { setUnauthorizedHandler, ApiError } from './services/api/httpClient';
+import {
+  productService,
+  ProductCreatePayload,
+  ProductUpdatePayload,
+} from './services/api/productService';
+import { categoryService } from './services/api/categoryService';
+import { customerService, CustomerCreatePayload } from './services/api/customerService';
+import { saleService, SaleCreatePayload } from './services/api/saleService';
+import { cajaService, CloseCashResult } from './services/api/cajaService';
+import { LoadingState } from './components/ui';
+
+const EMPTY_CLOSED_CASH_SESSION: CashSession = {
+  id: 0,
+  registerNumber: 'Sin caja abierta',
+  status: 'CERRADA',
+  turnName: 'Sin turno activo',
+  cashier: '—',
+  cashierId: '0',
+  openingTime: '—',
+  openingBalance: 0,
+  totalSalesCash: 0,
+  totalSalesBank: 0,
+  totalOutflows: 0,
+  totalRefunds: 0,
+};
 
 export default function App() {
-  // Autenticación simulada (modo demostración)
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  // Autenticación real verificada con sesión PHP en el servidor
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [isCheckingSession, setIsCheckingSession] = useState(true);
+  const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(null);
 
   // Navigation State
   const [activeTab, setActiveTab] = useState<string>('panel-general');
 
-  // RBAC User Session State
-  const [users] = useState<User[]>(INITIAL_USERS);
-  const [currentUser, setCurrentUser] = useState<User>(INITIAL_USERS[0]);
+  // Recuperar sesión activa al cargar la aplicación y manejar expiración 401
+  useEffect(() => {
+    let isMounted = true;
+
+    setUnauthorizedHandler(() => {
+      if (!isMounted) return;
+      setCurrentUser(null);
+      setSessionExpiredMessage('Tu sesión ha expirado. Inicia sesión nuevamente.');
+    });
+
+    authService
+      .me()
+      .then((user) => {
+        if (!isMounted) return;
+        if (user) {
+          setCurrentUser(user);
+          setActiveTab(getDefaultTab(user.role));
+        }
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setCurrentUser(null);
+      })
+      .finally(() => {
+        if (isMounted) setIsCheckingSession(false);
+      });
+
+    return () => {
+      isMounted = false;
+      setUnauthorizedHandler(null);
+    };
+  }, []);
 
   // Guard: redirigir a tab permitido si el rol activo no tiene acceso
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!currentUser) return;
     if (!canAccessTab(currentUser.role, activeTab)) {
       setActiveTab(getDefaultTab(currentUser.role));
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser.role, isAuthenticated]);
+  }, [currentUser, activeTab]);
 
-  // Core Data State
-  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
-  const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
-  const [sales, setSales] = useState<Sale[]>(INITIAL_SALES);
-  const [cashSession, setCashSession] = useState<CashSession>(INITIAL_CASH_SESSION);
+  // Core Data State (productos, categorías y clientes reales desde API PHP)
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<CategoryRecord[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [isLoadingMasterData, setIsLoadingMasterData] = useState(false);
+  const [masterDataError, setMasterDataError] = useState<string | null>(null);
+  const [lastCreatedCustomer, setLastCreatedCustomer] = useState<Customer | null>(null);
+
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [cashSession, setCashSession] = useState<CashSession | null>(null);
   const [cashMovements, setCashMovements] = useState<CashMovement[]>(INITIAL_CASH_MOVEMENTS);
   const [kardexMovements, setKardexMovements] = useState<KardexMovement[]>(INITIAL_KARDEX_MOVEMENTS);
-  const [notifications, setNotifications] = useState<AdminNotification[]>(() =>
-    buildInitialNotifications(INITIAL_SALES, INITIAL_CASH_SESSION)
-  );
+  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
 
   // Modal Visibility States
   const [isVoidModalOpen, setIsVoidModalOpen] = useState(false);
@@ -80,6 +138,9 @@ export default function App() {
 
   const [isStockModalOpen, setIsStockModalOpen] = useState(false);
   const [stockModalProductId, setStockModalProductId] = useState<number | null>(null);
+
+  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
   const [isBlindCountModalOpen, setIsBlindCountModalOpen] = useState(false);
   const [isNewCustomerModalOpen, setIsNewCustomerModalOpen] = useState(false);
@@ -104,126 +165,110 @@ export default function App() {
 
   // --- Handlers & Business Logic ---
 
-  // 0. Autenticación simulada (modo demostración)
-  const handleLogin = (user: User) => {
+  // 0. Autenticación real (sesión PHP en servidor)
+  const handleLogin = useCallback((user: User) => {
+    setSessionExpiredMessage(null);
     setCurrentUser(user);
     setActiveTab(getDefaultTab(user.role));
-    setIsAuthenticated(true);
-  };
+  }, []);
 
-  const handleLogout = () => {
-    setIsAuthenticated(false);
+  const handleLogout = useCallback(async () => {
+    await authService.logout();
+    setCurrentUser(null);
+    setSessionExpiredMessage(null);
     setActiveTab('panel-general');
+    setProducts([]);
+    setCategories([]);
+    setCustomers([]);
+    setSales([]);
+    setCashSession(null);
+    setLastCreatedCustomer(null);
+    setMasterDataError(null);
     // Resetear modales abiertos
     setIsVoidModalOpen(false);
     setIsVoucherModalOpen(false);
     setIsStockModalOpen(false);
+    setIsProductModalOpen(false);
+    setEditingProduct(null);
     setIsBlindCountModalOpen(false);
     setIsNewCustomerModalOpen(false);
-  };
+  }, []);
 
-  // 1. Create Pending Sale from POS (RF-07 / RF-08)
-  const handleCreateSale = (newSaleData: Partial<Sale>) => {
-    const createdSale: Sale = {
-      id: newSaleData.id || Date.now(),
-      correlativeNumber: newSaleData.correlativeNumber || `FAC-2024-0${sales.length + 100}`,
-      voucherNumber: newSaleData.voucherNumber || `COMP-0000${sales.length + 100}`,
-      date: newSaleData.date || '14/11/2024',
-      time: newSaleData.time || '11:45 AM',
-      customer: newSaleData.customer || customers[0],
-      vendorName: newSaleData.vendorName || currentUser.name,
-      vendorRole: newSaleData.vendorRole || currentUser.role,
-      items: newSaleData.items || [],
-      subtotalNeto: newSaleData.subtotalNeto || 0,
-      iva: newSaleData.iva || 0,
-      total: newSaleData.total || 0,
-      status: 'PENDIENTE',
-    };
+  const loadMasterData = useCallback(async () => {
+    setIsLoadingMasterData(true);
+    setMasterDataError(null);
+    try {
+      const canUseCaja = currentUser ? canAccessTab(currentUser.role, 'control-de-caja') : false;
+      const [fetchedProducts, fetchedCategories, fetchedCustomers, fetchedSales, fetchedCaja] =
+        await Promise.all([
+          productService.listar(),
+          categoryService.listar(),
+          customerService.listar(),
+          saleService.listar(),
+          canUseCaja ? cajaService.getActiva() : Promise.resolve(null),
+        ]);
+      setProducts(fetchedProducts);
+      setCategories(fetchedCategories);
+      setCustomers(fetchedCustomers);
+      setSales(fetchedSales);
+      setCashSession(fetchedCaja);
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'No se pudieron cargar los datos comerciales desde el servidor.';
+      setMasterDataError(msg);
+      showToast(msg, true);
+    } finally {
+      setIsLoadingMasterData(false);
+    }
+  }, [currentUser, showToast]);
 
+  useEffect(() => {
+    if (!currentUser) return;
+    loadMasterData();
+  }, [currentUser, loadMasterData]);
+
+  // 1. Create Pending Sale from POS (API real)
+  const handleCreateSale = async (payload: SaleCreatePayload): Promise<Sale> => {
+    const createdSale = await saleService.crear(payload);
     setSales((prev) => [createdSale, ...prev]);
     setNotifications((prev) => [createSaleCreatedNotification(createdSale), ...prev]);
+    return createdSale;
   };
 
-  // 2. Confirm Payment in Cash Register (ACID: update sale, deduct stock, log cash & kardex)
-  const handleConfirmPayment = (
+  // 2. Confirm Payment in Cash Register (API real ACID: pago, comprobante, descuento de stock)
+  const handleConfirmPayment = async (
     saleId: number,
     method: 'EFECTIVO' | 'TRANSFERENCIA',
-    amountReceived?: number
-  ) => {
-    const saleToPay = sales.find((s) => s.id === saleId);
-    if (!saleToPay) return;
-
-    // Deduct stock for all items
-    setProducts((prevProducts) => {
-      return prevProducts.map((prod) => {
-        const item = saleToPay.items.find((it) => it.productId === prod.id);
-        if (item) {
-          return {
-            ...prod,
-            currentStock: Math.max(0, prod.currentStock - item.quantity),
-          };
-        }
-        return prod;
-      });
+    referencia?: string
+  ): Promise<Sale> => {
+    const paidSale = await saleService.pagar(saleId, {
+      metodo: method,
+      referencia,
     });
 
-    // Record Kardex movements
-    const newKardex: KardexMovement[] = saleToPay.items.map((it, idx) => ({
-      id: 9850 + idx + Math.floor(Math.random() * 20),
-      productId: it.productId,
-      productCode: it.productCode,
-      productName: it.productName,
-      type: 'SALIDA_VENTA',
-      quantity: it.quantity,
-      documentRef: saleToPay.correlativeNumber,
-      reason: `Despacho de venta ${saleToPay.correlativeNumber}`,
-      user: currentUser.name,
-      date: '14/11/2024',
-      time: '11:50 AM',
-      txHash: `TX-${saleToPay.id}`,
-    }));
-    setKardexMovements((prev) => [...newKardex, ...prev]);
-
-    // Record Cash movement
-    const newCashMov: CashMovement = {
-      id: cashMovements.length + 1,
-      cashRegisterId: cashSession.id,
-      type: 'INGRESO_VENTA',
-      method,
-      amount: saleToPay.total,
-      concept: `Cobro venta ${saleToPay.correlativeNumber} en ${method.toLowerCase()}`,
-      date: '14/11/2024',
-      time: '11:50 AM',
-      saleId: saleToPay.id,
-      receiptNumber: saleToPay.voucherNumber,
-    };
-    setCashMovements((prev) => [newCashMov, ...prev]);
-
-    // Update Cash Session totals
-    setCashSession((prev) => ({
-      ...prev,
-      totalSalesCash: method === 'EFECTIVO' ? prev.totalSalesCash + saleToPay.total : prev.totalSalesCash,
-      totalSalesBank: method === 'TRANSFERENCIA' ? prev.totalSalesBank + saleToPay.total : prev.totalSalesBank,
-    }));
-
-    // Update Sale to PAGADA
-    const changeGiven = method === 'EFECTIVO' && amountReceived ? Math.max(0, amountReceived - saleToPay.total) : 0;
-    const paidSale: Sale = {
-      ...saleToPay,
-      status: 'PAGADA',
-      paymentMethod: method,
-      amountReceived: amountReceived || saleToPay.total,
-      changeGiven,
-      cashierName: currentUser.name,
-      cashRegisterId: 4,
-      verificationHash: 'e4d909c290d0f0b1ca068ffaddf22cbd0a1f9401',
-    };
-
     setSales((prev) => prev.map((s) => (s.id === saleId ? paidSale : s)));
-    setNotifications((prev) => [
-      createSalePaidNotification(paidSale, method, currentUser.name),
-      ...prev,
-    ]);
+
+    // Refrescar catálogo y caja activa para reflejar descuento de stock y recaudo real en MySQL
+    try {
+      const [refreshedProducts, refreshedCaja] = await Promise.all([
+        productService.listar(),
+        cajaService.getActiva(),
+      ]);
+      setProducts(refreshedProducts);
+      setCashSession(refreshedCaja);
+    } catch {
+      // Si falla el refresco secundario, el cobro ya fue confirmado en BD
+    }
+
+    if (currentUser) {
+      setNotifications((prev) => [
+        createSalePaidNotification(paidSale, method, currentUser.name),
+        ...prev,
+      ]);
+    }
+    return paidSale;
   };
 
   // 3. Atomic Void Protocol (RF-13: Rollback stock & cash)
@@ -232,6 +277,11 @@ export default function App() {
     reason: string,
     refundMethod: 'EFECTIVO' | 'TRANSFERENCIA'
   ) => {
+    if (!currentUser) {
+      showToast('Debes iniciar sesión para realizar esta operación.', true);
+      return;
+    }
+
     const saleToVoid = sales.find((s) => s.id === saleId);
     if (!saleToVoid) return;
 
@@ -272,7 +322,7 @@ export default function App() {
       // 3. Add cash refund outflow movement
       const refundMov: CashMovement = {
         id: cashMovements.length + 1,
-        cashRegisterId: cashSession.id,
+        cashRegisterId: cashSession?.id ?? 0,
         type: 'DEVOLUCION_ANULACION',
         method: refundMethod,
         amount: -saleToVoid.total,
@@ -285,10 +335,14 @@ export default function App() {
       setCashMovements((prev) => [refundMov, ...prev]);
 
       // 4. Update session refunds
-      setCashSession((prev) => ({
-        ...prev,
-        totalRefunds: prev.totalRefunds + saleToVoid.total,
-      }));
+      setCashSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              totalRefunds: prev.totalRefunds + saleToVoid.total,
+            }
+          : null
+      );
     }
 
     const voidedSale: Sale = {
@@ -321,6 +375,11 @@ export default function App() {
     reason: string,
     type: 'ENTRADA_AJUSTE' | 'STOCK_INICIAL' = 'ENTRADA_AJUSTE'
   ) => {
+    if (!currentUser) {
+      showToast('Debes iniciar sesión para realizar esta operación.', true);
+      return;
+    }
+
     const prod = products.find((p) => p.id === productId);
     if (!prod) return;
 
@@ -346,13 +405,66 @@ export default function App() {
     setKardexMovements((prev) => [newKardex, ...prev]);
   };
 
-  // 5. Customer Registration
-  const handleSaveCustomer = (newCustomer: Customer) => {
-    setCustomers((prev) => [newCustomer, ...prev]);
+  // 5. Customer Registration (API real)
+  const handleSaveCustomer = async (payload: CustomerCreatePayload): Promise<Customer> => {
+    const created = await customerService.crear(payload);
+    setCustomers((prev) => [created, ...prev]);
+    setLastCreatedCustomer(created);
+    return created;
+  };
+
+  // 5b. Product CRUD (API real, restringido a ADMINISTRADOR)
+  const handleOpenProductModal = (product?: Product) => {
+    if (!currentUser || !can(currentUser.role, 'adjust_stock')) {
+      showToast('Acción no autorizada: solo el Administrador puede gestionar productos.', true);
+      return;
+    }
+    setEditingProduct(product ?? null);
+    setIsProductModalOpen(true);
+  };
+
+  const handleCreateProduct = async (payload: ProductCreatePayload): Promise<void> => {
+    const created = await productService.crear(payload);
+    setProducts((prev) => [created, ...prev]);
+    showToast(`Producto "${created.name}" (${created.code}) registrado exitosamente.`, false);
+  };
+
+  const handleUpdateProduct = async (
+    id: number,
+    payload: ProductUpdatePayload
+  ): Promise<void> => {
+    const updated = await productService.actualizar(id, payload);
+    setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
+    showToast(`Producto "${updated.name}" actualizado exitosamente.`, false);
+  };
+
+  const handleDeactivateProduct = async (product: Product): Promise<void> => {
+    if (!currentUser || !can(currentUser.role, 'adjust_stock')) {
+      showToast('Acción no autorizada: solo el Administrador puede desactivar productos.', true);
+      return;
+    }
+    try {
+      await productService.desactivar(product.id);
+      setProducts((prev) =>
+        prev.map((p) => (p.id === product.id ? { ...p, status: 'Inactivo' } : p))
+      );
+      showToast(`Producto "${product.name}" desactivado.`, false);
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'No fue posible desactivar el producto.';
+      showToast(msg, true);
+    }
   };
 
   // --- Modal Openers ---
   const handleOpenVoidModal = (sale: Sale) => {
+    if (!currentUser) {
+      showToast('Debes iniciar sesión para realizar esta operación.', true);
+      return;
+    }
+
     if (!can(currentUser.role, 'void_sale')) {
       showToast('Acción no autorizada: solo el Administrador puede anular ventas.', true);
       return;
@@ -361,12 +473,31 @@ export default function App() {
     setIsVoidModalOpen(true);
   };
 
-  const handleViewVoucher = (sale: Sale) => {
-    setActiveVoucherSale(sale);
-    setIsVoucherModalOpen(true);
+  const handleViewVoucher = async (sale: Sale) => {
+    try {
+      const detail = await saleService.obtenerPorId(sale.id);
+      setActiveVoucherSale(detail);
+      setIsVoucherModalOpen(true);
+    } catch (err) {
+      if (sale.items.length > 0) {
+        setActiveVoucherSale(sale);
+        setIsVoucherModalOpen(true);
+      } else {
+        const msg =
+          err instanceof ApiError
+            ? err.message
+            : 'No se pudo cargar el detalle del comprobante.';
+        showToast(msg, true);
+      }
+    }
   };
 
   const handleOpenStockModal = (productId?: number) => {
+    if (!currentUser) {
+      showToast('Debes iniciar sesión para realizar esta operación.', true);
+      return;
+    }
+
     if (!can(currentUser.role, 'adjust_stock')) {
       showToast('Acción no autorizada: solo el Administrador puede gestionar inventario.', true);
       return;
@@ -379,18 +510,31 @@ export default function App() {
     setActiveTab('control-de-caja');
   };
 
-  // 6. Cash Closing & Administrative Notification Handlers
-  const handleCompleteArqueo = (difference: number, countedTotal: number) => {
-    setCashSession((prev) => ({
-      ...prev,
-      status: 'CERRADA',
-    }));
+  // 6. Cash Opening & Closing Handlers (API real)
+  const handleOpenCashRegister = async (saldoInicial: number): Promise<void> => {
+    const opened = await cajaService.abrir(saldoInicial);
+    try {
+      const activeWithArqueo = await cajaService.getActiva();
+      setCashSession(activeWithArqueo ?? opened);
+    } catch {
+      setCashSession(opened);
+    }
+    showToast(`Caja #${opened.id} abierta exitosamente.`, false);
+  };
+
+  const handleCompleteArqueo = async (countedTotal: number): Promise<CloseCashResult> => {
+    if (!currentUser || !cashSession) {
+      throw new ApiError('No hay una caja activa para cerrar.', 400);
+    }
+
+    const result = await cajaService.cerrar(cashSession.id, countedTotal);
     const closingNotif = createCashClosingNotification(
       cashSession,
-      difference,
-      countedTotal,
+      result.diferencia,
+      result.montoContado,
       currentUser.name
     );
+    setCashSession(null);
     setNotifications((prev) => [
       closingNotif,
       ...prev.map((n) =>
@@ -399,6 +543,7 @@ export default function App() {
           : n
       ),
     ]);
+    return result;
   };
 
   const handleMarkNotificationRead = useCallback((id: string) => {
@@ -413,14 +558,24 @@ export default function App() {
     setNotifications((prev) => prev.filter((n) => n.id !== id));
   }, []);
 
-  // Si no está autenticado, renderizar la pantalla de login (modo demostración)
-  if (!isAuthenticated) {
-    return <LoginView onLogin={handleLogin} />;
+  // Mientras verifica sesión activa con el backend
+  if (isCheckingSession) {
+    return <LoadingState fullScreen message="Verificando sesión activa..." />;
+  }
+
+  // Si no está autenticado, renderizar la pantalla de login real
+  if (!currentUser) {
+    return (
+      <LoginView
+        onLogin={handleLogin}
+        sessionExpiredMessage={sessionExpiredMessage}
+      />
+    );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-800 antialiased selection:bg-blue-600 selection:text-white">
-      {/* 1. Global Navigation Bar */}
+    <div className="min-h-screen bg-[#F4F6F9] flex flex-col font-sans text-[#17212F] antialiased selection:bg-[#2563EB] selection:text-white">
+      {/* 1. Sidebar & Top Application Header */}
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -428,13 +583,14 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      {/* 2. Main Tab View Router */}
-      <main className="flex-1 pt-20">
+      {/* 2. Main Workspace Content & Footer aligned to Sidebar */}
+      <div className="lg:pl-64 flex-1 flex flex-col min-w-0">
+        <main className="flex-1">
         {activeTab === 'panel-general' && canAccessTab(currentUser.role, 'panel-general') && (
           <DashboardView
             sales={sales}
             products={products}
-            cashSession={cashSession}
+            cashSession={cashSession ?? EMPTY_CLOSED_CASH_SESSION}
             currentUser={currentUser}
             notifications={notifications}
             onNavigate={setActiveTab}
@@ -452,8 +608,13 @@ export default function App() {
         {activeTab === 'punto-de-venta' && canAccessTab(currentUser.role, 'punto-de-venta') && (
           <PosView
             products={products}
+            categories={categories}
             customers={customers}
             currentUser={currentUser}
+            isLoading={isLoadingMasterData}
+            error={masterDataError}
+            onRetry={loadMasterData}
+            lastCreatedCustomer={lastCreatedCustomer}
             onOpenNewCustomerModal={() => setIsNewCustomerModalOpen(true)}
             onCreateSale={handleCreateSale}
             onToast={showToast}
@@ -466,6 +627,10 @@ export default function App() {
             products={products}
             cashSession={cashSession}
             currentUser={currentUser}
+            isLoading={isLoadingMasterData}
+            error={masterDataError}
+            onRetry={loadMasterData}
+            onOpenCashRegister={handleOpenCashRegister}
             onConfirmPayment={handleConfirmPayment}
             onOpenBlindCountModal={() => setIsBlindCountModalOpen(true)}
             onViewVoucher={handleViewVoucher}
@@ -476,9 +641,15 @@ export default function App() {
         {activeTab === 'catalogo-inventario' && canAccessTab(currentUser.role, 'catalogo-inventario') && (
           <InventoryView
             products={products}
+            categories={categories}
             kardexMovements={kardexMovements}
             currentUser={currentUser}
+            isLoading={isLoadingMasterData}
+            error={masterDataError}
+            onRetry={loadMasterData}
             onOpenStockModal={handleOpenStockModal}
+            onOpenProductModal={handleOpenProductModal}
+            onDeactivateProduct={handleDeactivateProduct}
             onAddStockQuick={(pId, qty, doc, rsn) => handleAddStock(pId, qty, doc, rsn)}
             onToast={showToast}
           />
@@ -489,7 +660,7 @@ export default function App() {
             sales={sales}
             products={products}
             kardexMovements={kardexMovements}
-            cashSession={cashSession}
+            cashSession={cashSession ?? EMPTY_CLOSED_CASH_SESSION}
             cashMovements={cashMovements}
             currentUser={currentUser}
             onOpenVoidModal={handleOpenVoidModal}
@@ -498,10 +669,11 @@ export default function App() {
             onToast={showToast}
           />
         )}
-      </main>
+        </main>
 
-      {/* 3. Global Footer */}
-      <Footer />
+        {/* 3. Global Footer */}
+        <Footer />
+      </div>
 
       {/* 4. Modals and Drawers */}
       {can(currentUser.role, 'void_sale') && (
@@ -544,6 +716,20 @@ export default function App() {
         />
       )}
 
+      {can(currentUser.role, 'adjust_stock') && (
+        <ProductFormModal
+          isOpen={isProductModalOpen}
+          onClose={() => {
+            setIsProductModalOpen(false);
+            setEditingProduct(null);
+          }}
+          categories={categories}
+          editingProduct={editingProduct}
+          onCreateProduct={handleCreateProduct}
+          onUpdateProduct={handleUpdateProduct}
+        />
+      )}
+
       <NewCustomerModal
         isOpen={isNewCustomerModalOpen}
         onClose={() => setIsNewCustomerModalOpen(false)}
@@ -554,25 +740,26 @@ export default function App() {
       {/* 5. Dynamic Toast Notification */}
       {toast.visible && (
         <div
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-2xl text-xs font-semibold animate-in slide-in-from-bottom-3 duration-200 border ${
+          role={toast.isError ? 'alert' : 'status'}
+          className={`fixed bottom-5 right-5 z-50 flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg text-sm font-medium border ${
             toast.isError
-              ? 'bg-rose-900 text-rose-100 border-rose-700'
-              : 'bg-slate-900 text-slate-100 border-slate-700'
+              ? 'bg-red-700 text-white border-red-800'
+              : 'bg-[#172B4D] text-white border-[#1E3A63]'
           }`}
         >
-          <span
-            className={`material-symbols-outlined text-[20px] ${
-              toast.isError ? 'text-rose-300' : 'text-emerald-400'
-            }`}
-          >
-            {toast.isError ? 'warning' : 'check_circle'}
-          </span>
+          {toast.isError ? (
+            <AlertTriangle className="w-4 h-4 text-red-200 shrink-0" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+          )}
           <span>{toast.message}</span>
           <button
+            type="button"
             onClick={() => setToast((prev) => ({ ...prev, visible: false }))}
-            className="text-slate-400 hover:text-white ml-2 cursor-pointer"
+            aria-label="Cerrar notificación"
+            className="text-slate-300 hover:text-white ml-2 cursor-pointer"
           >
-            <span className="material-symbols-outlined text-[16px]">close</span>
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}

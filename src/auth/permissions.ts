@@ -6,9 +6,9 @@ import { Role } from '../types';
  * ============================================================
  *
  * Este módulo define qué pestañas y qué acciones puede ejecutar
- * cada rol en el sistema. Aplica únicamente control de acceso
- * VISUAL (modo demostración). No reemplaza autenticación real
- * del servidor.
+ * cada rol en la interfaz, alineado con el RBAC del servidor PHP
+ * (ADMINISTRADOR, CAJERO, VENDEDOR). La autorización definitiva se
+ * valida siempre en el backend.
  *
  * Para agregar un permiso: editar ROLE_TABS o ROLE_ACTIONS aquí.
  * No distribuir lógica de acceso en los componentes.

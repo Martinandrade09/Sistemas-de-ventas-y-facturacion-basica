@@ -7,25 +7,31 @@ export interface User {
   roleLabel: string;
   avatarUrl?: string;
   code: string;
-  /** Usuario de inicio de sesión (modo demostración) */
+  /** Nombre de usuario autenticado en el backend */
   username: string;
-  /** Contraseña ficticia solo para demostración — NO usar en producción */
-  demoPassword: string;
 }
 
-export type Category = 'Almacenamiento' | 'Periféricos' | 'Componentes' | 'Accesorios';
+export type Category = string;
+
+export interface CategoryRecord {
+  id: number;
+  name: string;
+  status: 'ACTIVO' | 'INACTIVO';
+}
 
 export interface Product {
   id: number;
-  code: string; // e.g. COD-SSD-101
+  code: string;
   name: string;
   description: string;
+  categoryId?: number;
   category: Category;
   salePrice: number;
-  costPrice: number;
+  costPrice?: number;
   currentStock: number;
   minStock: number;
-  optimalStock: number;
+  optimalStock?: number;
+  isCritical?: boolean;
   image?: string;
   icon?: string;
   status: 'Activo' | 'Inactivo';
@@ -33,8 +39,10 @@ export interface Product {
 
 export interface Customer {
   id: string;
-  documentType: 'CC' | 'NIT' | 'CE' | 'Pasaporte';
+  documentType?: 'CC' | 'NIT' | 'CE' | 'Pasaporte' | 'ID';
   documentNumber: string;
+  firstName?: string;
+  lastName?: string;
   name: string;
   phone: string;
   email: string;
@@ -55,8 +63,10 @@ export interface SaleItem {
 
 export interface Sale {
   id: number;
-  correlativeNumber: string; // e.g. FAC-2024-0104 or #VTA-1042
-  voucherNumber: string; // e.g. COMP-00001042
+  correlativeNumber: string;
+  voucherNumber: string;
+  voucherStatus?: 'VIGENTE' | 'ANULADO';
+  voucherDate?: string;
   date: string;
   time: string;
   customer: Customer;
@@ -64,10 +74,11 @@ export interface Sale {
   vendorRole: string;
   items: SaleItem[];
   subtotalNeto: number;
-  iva: number; // 19%
+  iva: number;
   total: number;
   status: SaleStatus;
   paymentMethod?: 'EFECTIVO' | 'TRANSFERENCIA' | 'TARJETA';
+  referenceNumber?: string;
   amountReceived?: number;
   changeGiven?: number;
   cashierName?: string;

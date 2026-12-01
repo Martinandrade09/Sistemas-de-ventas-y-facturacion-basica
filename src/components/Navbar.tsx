@@ -1,15 +1,66 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
+import {
+  LayoutDashboard,
+  ShoppingCart,
+  Wallet,
+  Package,
+  BarChart3,
+  Store,
+  LogOut,
+  Menu,
+  X,
+  ShieldCheck,
+} from 'lucide-react';
 import { User } from '../types';
 import { canAccessTab, ROLE_LABELS } from '../auth/permissions';
+import { Badge, Button } from './ui';
 
 interface NavbarProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
   currentUser: User;
   onLogout: () => void;
-  users?: User[];
-  onSelectUser?: (user: User) => void;
 }
+
+interface NavItemConfig {
+  id: string;
+  label: string;
+  description: string;
+  Icon: React.FC<{ className?: string }>;
+}
+
+const NAV_ITEMS: NavItemConfig[] = [
+  {
+    id: 'panel-general',
+    label: 'Panel General',
+    description: 'Resumen operativo y estado de caja',
+    Icon: LayoutDashboard,
+  },
+  {
+    id: 'punto-de-venta',
+    label: 'Punto de Venta',
+    description: 'Registro rápido de ventas y clientes',
+    Icon: ShoppingCart,
+  },
+  {
+    id: 'control-de-caja',
+    label: 'Control de Caja',
+    description: 'Cobros, movimientos y arqueo de turno',
+    Icon: Wallet,
+  },
+  {
+    id: 'catalogo-inventario',
+    label: 'Catálogo e Inventario',
+    description: 'Productos, existencias y kardex',
+    Icon: Package,
+  },
+  {
+    id: 'reportes-gestion',
+    label: 'Reportes de Gestión',
+    description: 'Historial de ventas, auditoría y anulaciones',
+    Icon: BarChart3,
+  },
+];
 
 export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
@@ -17,128 +68,208 @@ export const Navbar: React.FC<NavbarProps> = ({
   currentUser,
   onLogout,
 }) => {
-  const navItems = [
-    { id: 'panel-general', label: 'Panel General' },
-    { id: 'punto-de-venta', label: 'Punto de Venta' },
-    { id: 'control-de-caja', label: 'Control de Caja & Cobros' },
-    { id: 'catalogo-inventario', label: 'Catálogo & Inventario' },
-    { id: 'reportes-gestion', label: 'Reportes de Gestión' },
-  ];
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // RBAC: filtrar solo las pestañas autorizadas para el rol activo
-  const visibleNavItems = navItems.filter((item) =>
+  const visibleNavItems = NAV_ITEMS.filter((item) =>
     canAccessTab(currentUser.role, item.id)
   );
 
-  const handleBrandClick = () => {
-    if (canAccessTab(currentUser.role, 'panel-general')) {
-      setActiveTab('panel-general');
-    } else {
-      setActiveTab('punto-de-venta');
-    }
+  const currentModule =
+    visibleNavItems.find((item) => item.id === activeTab) ?? visibleNavItems[0];
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [mobileMenuOpen]);
+
+  const handleSelectTab = (tabId: string) => {
+    setActiveTab(tabId);
+    setMobileMenuOpen(false);
   };
 
   const handleLogoutClick = () => {
-    if (window.confirm(`¿Cerrar sesión de ${currentUser.name}?`)) {
-      onLogout();
-    }
+    onLogout();
   };
 
-  return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-xl border-b border-slate-200/80 shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
-      <div className="h-20 w-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-        {/* Brand & Subtitle */}
-        <div
-          className="flex items-center gap-3 cursor-pointer group"
-          onClick={handleBrandClick}
+  const roleBadgeVariant =
+    currentUser.role === 'admin'
+      ? 'info'
+      : currentUser.role === 'cajero'
+      ? 'success'
+      : 'neutral';
+
+  const SidebarContent = (
+    <div className="flex flex-col h-full bg-[#172B4D] text-white select-none">
+      {/* Brand Header */}
+      <div className="h-16 px-5 flex items-center justify-between border-b border-white/10 shrink-0">
+        <button
+          type="button"
+          onClick={() => handleSelectTab(visibleNavItems[0]?.id ?? 'punto-de-venta')}
+          className="flex items-center gap-3 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded-md"
         >
-          <div className="w-10 h-10 rounded-xl bg-slate-900 flex items-center justify-center text-white shadow-md shadow-slate-900/10 group-hover:bg-blue-600 transition-colors">
-            <span className="material-symbols-outlined text-[22px]">account_balance</span>
+          <div className="w-9 h-9 rounded-md bg-[#2563EB] flex items-center justify-center shrink-0">
+            <Store className="w-5 h-5 text-white" aria-hidden="true" />
           </div>
-          <div className="flex flex-col">
-            <span className="font-bold text-slate-900 text-base tracking-tight leading-tight group-hover:text-blue-600 transition-colors">
-              Sistema de Ventas &amp; Facturación
+          <div className="min-w-0">
+            <span className="block text-sm font-semibold text-white leading-tight truncate">
+              TechPOS Comercial
             </span>
-            <span className="text-xs text-slate-500 font-medium">
-              Gestión Comercial e Inventario
+            <span className="block text-xs text-slate-300 leading-tight mt-0.5 truncate">
+              Ventas y Facturación
             </span>
           </div>
-        </div>
+        </button>
 
-        {/* Desktop Navigation Links — Filtradas por RBAC */}
-        <nav className="hidden xl:flex items-center gap-1.5 bg-slate-100/80 p-1.5 rounded-xl border border-slate-200/60">
-          {visibleNavItems.map((item) => {
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
-                  isActive
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Right side: Información de Sesión Activa y Botón Cerrar Sesión */}
-        <div className="flex items-center gap-3">
-          {/* User Profile Capsule (Solo lectura de sesión autenticada) */}
-          <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl text-left select-none">
-            <div className="w-8 h-8 rounded-full bg-slate-900 flex items-center justify-center text-white text-sm font-bold shrink-0">
-              <span className="material-symbols-outlined text-[18px]">person</span>
-            </div>
-            <div className="flex flex-col text-left">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs sm:text-sm font-bold text-slate-900 leading-tight">
-                  {currentUser.name}
-                </span>
-                <span
-                  className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-200 animate-pulse"
-                  title="Sesión activa"
-                ></span>
-              </div>
-              <span className="text-[11px] text-slate-500 font-medium">
-                {ROLE_LABELS[currentUser.role] || currentUser.roleLabel}
-              </span>
-            </div>
-          </div>
-
-          {/* Cerrar Sesión Funcional */}
-          <button
-            onClick={handleLogoutClick}
-            className="flex items-center gap-1 px-3 py-2 text-rose-600 hover:bg-rose-50 hover:text-rose-700 rounded-xl transition-colors text-xs font-semibold cursor-pointer border border-transparent hover:border-rose-200"
-            title="Cerrar sesión actual"
-          >
-            <span className="material-symbols-outlined text-[18px]">logout</span>
-            <span className="hidden sm:inline">Cerrar Sesión</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-label="Cerrar menú de navegación"
+          className="lg:hidden p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
+        >
+          <X className="w-5 h-5" />
+        </button>
       </div>
 
-      {/* Mobile / Tablet Horizontal Navigation Scroll — Filtradas por RBAC */}
-      <div className="xl:hidden flex items-center gap-1 px-4 py-2 bg-slate-50 border-t border-slate-200 overflow-x-auto">
+      {/* Navigation Links */}
+      <nav
+        aria-label="Navegación principal"
+        className="flex-1 px-3 py-4 space-y-1 overflow-y-auto"
+      >
+        <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          Módulos autorizados
+        </p>
+
         {visibleNavItems.map((item) => {
           const isActive = activeTab === item.id;
+          const Icon = item.Icon;
           return (
             <button
               key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+              type="button"
+              onClick={() => handleSelectTab(item.id)}
+              aria-current={isActive ? 'page' : undefined}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors cursor-pointer text-left ${
                 isActive
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+                  ? 'bg-[#2563EB] text-white'
+                  : 'text-slate-200 hover:bg-white/10 hover:text-white'
               }`}
             >
-              {item.label}
+              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{item.label}</span>
             </button>
           );
         })}
+      </nav>
+
+      {/* Authenticated User Footer in Sidebar */}
+      <div className="p-3 border-t border-white/10 space-y-2.5 shrink-0">
+        <div className="px-2.5 py-2 rounded-md bg-white/[0.06] border border-white/10">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+            <span className="text-sm font-medium text-white truncate">
+              {currentUser.username}
+            </span>
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <span className="text-xs text-slate-300 truncate">
+              {ROLE_LABELS[currentUser.role] || currentUser.roleLabel}
+            </span>
+            <span className="text-[11px] text-slate-400 font-mono">
+              {currentUser.code}
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleLogoutClick}
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md text-sm font-medium text-slate-200 hover:text-white hover:bg-red-600/80 border border-white/10 transition-colors cursor-pointer"
+        >
+          <LogOut className="w-4 h-4" aria-hidden="true" />
+          <span>Cerrar sesión</span>
+        </button>
       </div>
-    </header>
+    </div>
+  );
+
+  return (
+    <>
+      {/* Desktop Fixed Sidebar */}
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:w-64 lg:block no-print">
+        {SidebarContent}
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden no-print" role="dialog" aria-modal="true" aria-label="Menú principal">
+          <div
+            className="fixed inset-0 bg-[#17212F]/50"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative w-64 max-w-[80vw] h-full z-10 shadow-xl">
+            {SidebarContent}
+          </aside>
+        </div>
+      )}
+
+      {/* Top Application Header */}
+      <header className="sticky top-0 z-30 lg:pl-64 bg-white border-b border-[#E2E8F0] no-print">
+        <div className="h-16 px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menú de navegación"
+              className="lg:hidden p-2 rounded-md text-[#17212F] hover:bg-slate-100 border border-[#E2E8F0] cursor-pointer"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-lg sm:text-xl font-semibold text-[#17212F] truncate">
+                  {currentModule?.label ?? 'Sistema Comercial'}
+                </h1>
+              </div>
+              {currentModule?.description && (
+                <p className="text-xs text-[#64748B] truncate hidden sm:block">
+                  {currentModule.description}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Right side: User Session Info & Quick Logout */}
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="hidden sm:flex items-center gap-2.5 px-3 py-1.5 rounded-md bg-[#F4F6F9] border border-[#E2E8F0]">
+              <span
+                className="w-2 h-2 rounded-full bg-emerald-600"
+                title="Sesión activa verificada"
+              />
+              <span className="text-sm font-medium text-[#17212F]">
+                {currentUser.username}
+              </span>
+              <Badge variant={roleBadgeVariant}>
+                {ROLE_LABELS[currentUser.role] || currentUser.roleLabel}
+              </Badge>
+            </div>
+
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleLogoutClick}
+              leftIcon={<LogOut className="w-3.5 h-3.5" />}
+              aria-label="Cerrar sesión"
+            >
+              <span className="hidden md:inline">Cerrar sesión</span>
+            </Button>
+          </div>
+        </div>
+      </header>
+    </>
   );
 };

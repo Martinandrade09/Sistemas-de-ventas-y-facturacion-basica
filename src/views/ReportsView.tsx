@@ -941,7 +941,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   {products.map((p) => {
                     const isCritical = p.currentStock <= Math.floor(p.minStock * 0.5) || p.currentStock <= 1;
                     const isLow = !isCritical && p.currentStock <= p.minStock;
-                    const percent = Math.min(100, Math.round((p.currentStock / p.optimalStock) * 100));
+                    const targetStock = p.optimalStock && p.optimalStock > 0 ? p.optimalStock : Math.max(p.minStock * 2, p.currentStock, 1);
+                    const percent = Math.min(100, Math.round((p.currentStock / targetStock) * 100));
 
                     return (
                       <tr
