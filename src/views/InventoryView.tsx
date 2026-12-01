@@ -1,21 +1,34 @@
-import React, { useState } from 'react';
-import { Product, KardexMovement, User } from '../types';
+import React, { useState, useEffect } from 'react';
+import { Product, KardexMovement, User, CategoryRecord } from '../types';
 import { can } from '../auth/permissions';
+import { LoadingState, ErrorState } from '../components/ui';
 
 interface InventoryViewProps {
   products: Product[];
+  categories: CategoryRecord[];
   kardexMovements: KardexMovement[];
   currentUser: User;
+  isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   onOpenStockModal: (productId?: number) => void;
+  onOpenProductModal?: (product?: Product) => void;
+  onDeactivateProduct?: (product: Product) => Promise<void>;
   onAddStockQuick: (productId: number, quantity: number, docRef: string, reason: string) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
 export const InventoryView: React.FC<InventoryViewProps> = ({
   products,
+  categories,
   kardexMovements,
   currentUser,
+  isLoading = false,
+  error = null,
+  onRetry,
   onOpenStockModal,
+  onOpenProductModal,
+  onDeactivateProduct,
   onAddStockQuick,
   onToast,
 }) => {
@@ -24,21 +37,27 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [statusFilter, setStatusFilter] = useState('all');
   const [onlyCriticalUnderFive, setOnlyCriticalUnderFive] = useState(false);
   const [onlyBelowTwentyPct, setOnlyBelowTwentyPct] = useState(false);
+  const [deactivatingId, setDeactivatingId] = useState<number | null>(null);
 
   const CRITICAL_THRESHOLD = 5;
   const MAX_CAPACITY_ALERT_RATIO = 0.2;
 
   // Quick entry form state
-  const [quickProductId, setQuickProductId] = useState<number>(3); // Mouse M170 (low stock)
-  const [quickQuantity, setQuickQuantity] = useState<number>(10);
-  const [quickDocRef, setQuickDocRef] = useState<string>('FAC-PROV-2024-8821');
-  const [quickReason, setQuickReason] = useState<string>(
-    'Compra a proveedor mayorista Factura #F-4910'
-  );
+  const [quickProductId, setQuickProductId] = useState<number>(products[0]?.id ?? 0);
+  const [quickQuantity, setQuickQuantity] = useState<number>(1);
+  const [quickDocRef, setQuickDocRef] = useState<string>('');
+  const [quickReason, setQuickReason] = useState<string>('');
   const [isSubmittingQuick, setIsSubmittingQuick] = useState(false);
 
+  useEffect(() => {
+    if (products.length > 0 && !products.some((p) => p.id === quickProductId)) {
+      setQuickProductId(products[0].id);
+    }
+  }, [products, quickProductId]);
+
   const isProductBelowTwentyPct = (product: Product) =>
-    product.optimalStock > 0 && product.currentStock < product.optimalStock * MAX_CAPACITY_ALERT_RATIO;
+    Boolean(product.optimalStock && product.optimalStock > 0) &&
+    product.currentStock < (product.optimalStock ?? 0) * MAX_CAPACITY_ALERT_RATIO;
 
   const criticalUnderFiveCount = products.filter((p) => p.currentStock < CRITICAL_THRESHOLD).length;
   const belowTwentyPctProducts = products.filter(isProductBelowTwentyPct);
@@ -60,7 +79,39 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   const totalPhysicalUnits = products.reduce((sum, p) => sum + p.currentStock, 0);
   const lowStockCount = products.filter((p) => p.currentStock <= p.minStock).length;
-  const inventoryValuation = products.reduce((sum, p) => sum + p.currentStock * p.costPrice, 0);
+  const inventoryValuation = products.reduce(
+    (sum, p) => sum + p.currentStock * (p.costPrice ?? p.salePrice),
+    0
+  );
+
+  const handleDeactivateClick = async (product: Product) => {
+    if (!onDeactivateProduct || deactivatingId !== null) return;
+    if (!window.confirm(`¿Desactivar el producto "${product.name}" (${product.code})?`)) {
+      return;
+    }
+    setDeactivatingId(product.id);
+    try {
+      await onDeactivateProduct(product);
+    } finally {
+      setDeactivatingId(null);
+    }
+  };
+
+  if (isLoading && products.length === 0) {
+    return (
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <LoadingState message="Cargando catálogo de productos y categorías..." />
+      </div>
+    );
+  }
+
+  if (error && products.length === 0) {
+    return (
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <ErrorState title="No se pudo cargar el inventario" message={error} onRetry={onRetry} />
+      </div>
+    );
+  }
 
   const handleQuickSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,12 +149,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
         {can(currentUser.role, 'adjust_stock') && (
           <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+            {onOpenProductModal && (
+              <button
+                type="button"
+                onClick={() => onOpenProductModal()}
+                className="px-4 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-md font-semibold text-xs flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">add</span>
+                <span>Nuevo Producto</span>
+              </button>
+            )}
             <button
+              type="button"
               onClick={() => onOpenStockModal()}
-              className="px-4 py-2.5 bg-slate-900 hover:bg-blue-600 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-md transition-all cursor-pointer"
+              className="px-4 py-2.5 bg-[#172B4D] hover:bg-[#1E3A63] text-white rounded-md font-semibold text-xs flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">add_box</span>
-              <span>+ Registrar Entrada / Ajuste de Stock</span>
+              <span>Registrar Entrada / Ajuste de Stock</span>
             </button>
           </div>
         )}
@@ -176,12 +238,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Valor Inventario
+            Valor Catálogo
           </span>
           <div className="text-2xl font-extrabold text-slate-900 font-mono mt-1">
             ${(inventoryValuation / 1000000).toFixed(1)}M
           </div>
-          <span className="text-xs text-slate-500 mt-1">Costo de reposición</span>
+          <span className="text-xs text-slate-500 mt-1">Calculado a precio de venta</span>
         </div>
       </div>
 
@@ -209,7 +271,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 {belowTwentyPctProducts.map((prod) => {
-                  const pct = Math.round((prod.currentStock / prod.optimalStock) * 100);
+                  const opt = prod.optimalStock ?? 1;
+                  const pct = Math.round((prod.currentStock / opt) * 100);
                   return (
                     <button
                       key={`amber-alert-${prod.id}`}
@@ -276,10 +339,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-xs text-slate-700 font-medium focus:outline-none"
                   >
                     <option value="all">Todas las categorías</option>
-                    <option value="almacenamiento">Almacenamiento</option>
-                    <option value="perifericos">Periféricos</option>
-                    <option value="componentes">Componentes</option>
-                    <option value="accesorios">Accesorios</option>
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.name}>
+                        {cat.name}
+                      </option>
+                    ))}
                   </select>
 
                   <select
@@ -426,8 +490,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   ) : (
                     filteredProducts.map((p) => {
                       const isBelowTwenty = isProductBelowTwentyPct(p);
-                      const maxStockPct = p.optimalStock > 0
-                        ? Math.min(100, Math.round((p.currentStock / p.optimalStock) * 100))
+                      const hasOptimal = Boolean(p.optimalStock && p.optimalStock > 0);
+                      const maxStockPct = hasOptimal
+                        ? Math.min(100, Math.round((p.currentStock / (p.optimalStock ?? 1)) * 100))
+                        : p.minStock > 0
+                        ? Math.min(100, Math.round((p.currentStock / (p.minStock * 2)) * 100))
                         : 100;
                       const isCritical = p.currentStock < CRITICAL_THRESHOLD;
                       const isLow = !isCritical && p.currentStock <= p.minStock;
@@ -516,22 +583,44 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           </td>
                           <td className="py-3 px-4 text-center font-mono text-slate-600 whitespace-nowrap">
                             <div>Mín: {p.minStock} unid.</div>
-                            <div className="text-[11px] font-bold text-slate-800">
-                              Máx: {p.optimalStock} unid.
+                            <div className="text-[11px] font-semibold text-slate-500">
+                              {p.status}
                             </div>
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             {can(currentUser.role, 'adjust_stock') ? (
-                              <button
-                                onClick={() => onOpenStockModal(p.id)}
-                                className={`px-3 py-1 font-bold text-[11px] rounded-lg transition-colors cursor-pointer ${
-                                  isBelowTwenty
-                                    ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-2xs'
-                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
-                                }`}
-                              >
-                                {isBelowTwenty ? 'Reabastecer' : 'Ajustar'}
-                              </button>
+                              <div className="inline-flex items-center gap-1.5">
+                                {onOpenProductModal && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenProductModal(p)}
+                                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-[11px] rounded-md transition-colors cursor-pointer"
+                                  >
+                                    Editar
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenStockModal(p.id)}
+                                  className={`px-2.5 py-1 font-semibold text-[11px] rounded-md transition-colors cursor-pointer ${
+                                    isBelowTwenty
+                                      ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-2xs'
+                                      : 'bg-blue-50 hover:bg-blue-100 text-[#2563EB]'
+                                  }`}
+                                >
+                                  {isBelowTwenty ? 'Reabastecer' : 'Stock'}
+                                </button>
+                                {onDeactivateProduct && p.status === 'Activo' && (
+                                  <button
+                                    type="button"
+                                    disabled={deactivatingId === p.id}
+                                    onClick={() => handleDeactivateClick(p)}
+                                    className="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-700 font-semibold text-[11px] rounded-md transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    {deactivatingId === p.id ? '...' : 'Desactivar'}
+                                  </button>
+                                )}
+                              </div>
                             ) : (
                               <span className="text-[11px] text-slate-400 font-medium">Solo lectura</span>
                             )}
@@ -696,36 +785,26 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           <span className="text-[11px] text-slate-400">Categorías Activas</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-            <div>
-              <strong className="text-xs text-slate-900 block">Almacenamiento</strong>
-              <span className="text-[11px] text-slate-500">Discos SSD, HDD, MicroSD</span>
-            </div>
-            <span className="font-mono font-bold text-xs bg-white px-2 py-1 rounded border border-slate-200 text-slate-700">
-              1 SKU
-            </span>
-          </div>
-
-          <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-            <div>
-              <strong className="text-xs text-slate-900 block">Periféricos</strong>
-              <span className="text-[11px] text-slate-500">Teclados, Ratones, Audio</span>
-            </div>
-            <span className="font-mono font-bold text-xs bg-white px-2 py-1 rounded border border-slate-200 text-slate-700">
-              3 SKUs
-            </span>
-          </div>
-
-          <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-            <div>
-              <strong className="text-xs text-slate-900 block">Componentes</strong>
-              <span className="text-[11px] text-slate-500">RAM, Procesadores, Placas</span>
-            </div>
-            <span className="font-mono font-bold text-xs bg-white px-2 py-1 rounded border border-slate-200 text-slate-700">
-              1 SKU
-            </span>
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {categories.map((cat) => {
+            const count = products.filter(
+              (p) => p.categoryId === cat.id || p.category.toLowerCase() === cat.name.toLowerCase()
+            ).length;
+            return (
+              <div
+                key={cat.id}
+                className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between"
+              >
+                <div>
+                  <strong className="text-xs text-slate-900 block">{cat.name}</strong>
+                  <span className="text-[11px] text-slate-500">Estado: {cat.status}</span>
+                </div>
+                <span className="font-mono font-bold text-xs bg-white px-2 py-1 rounded border border-slate-200 text-slate-700">
+                  {count} {count === 1 ? 'SKU' : 'SKUs'}
+                </span>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

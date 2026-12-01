@@ -1,48 +1,66 @@
-import React, { useState } from 'react';
-import { Customer, Product, SaleItem, User, Sale } from '../types';
+import React, { useState, useEffect } from 'react';
+import { Customer, Product, SaleItem, User, Sale, CategoryRecord } from '../types';
+import { SaleCreatePayload } from '../services/api/saleService';
+import { ApiError } from '../services/api/httpClient';
+import { LoadingState, ErrorState } from '../components/ui';
 
 interface PosViewProps {
   products: Product[];
+  categories: CategoryRecord[];
   customers: Customer[];
   currentUser: User;
+  isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  lastCreatedCustomer?: Customer | null;
   onOpenNewCustomerModal: () => void;
-  onCreateSale: (newSale: Partial<Sale>) => void;
+  onCreateSale: (payload: SaleCreatePayload) => Promise<Sale>;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
 export const PosView: React.FC<PosViewProps> = ({
   products,
+  categories,
   customers,
   currentUser,
+  isLoading = false,
+  error = null,
+  onRetry,
+  lastCreatedCustomer = null,
   onOpenNewCustomerModal,
   onCreateSale,
   onToast,
 }) => {
-  // Selected Customer state (defaults to Mariana López or first customer)
-  const [selectedCustomer, setSelectedCustomer] = useState<Customer>(customers[0]);
+  // Sin cliente preseleccionado ficticio: el usuario selecciona o registra uno real
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
 
-  // Cart state
-  const [cart, setCart] = useState<SaleItem[]>([
-    {
-      productId: 1,
-      productCode: 'COD-SSD-101',
-      productName: 'SSD Kingston NV2 1TB PCIe 4.0',
-      unitPrice: 280000,
-      quantity: 2,
-      subtotal: 560000,
-    },
-  ]);
+  // Carrito inicia vacío (sin productos ficticios preseleccionados)
+  const [cart, setCart] = useState<SaleItem[]>([]);
+
+  useEffect(() => {
+    if (lastCreatedCustomer) {
+      setSelectedCustomer(lastCreatedCustomer);
+      setCustomerSearchQuery('');
+      setShowCustomerDropdown(false);
+    }
+  }, [lastCreatedCustomer]);
 
   // Product filtering
   const [productSearchQuery, setProductSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Todos');
+  const [isSubmittingSale, setIsSubmittingSale] = useState(false);
 
-  const categories = ['Todos', 'Almacenamiento', 'Periféricos', 'Accesorios', 'Componentes'];
+  const categoryTabs = ['Todos', ...categories.map((c) => c.name)];
 
-  const filteredProducts = products.filter((p) => {
-    const matchesCategory = selectedCategory === 'Todos' || p.category === selectedCategory;
+  const activeProducts = products.filter((p) => p.status === 'Activo');
+  const activeCustomers = customers.filter((c) => c.status === 'ACTIVO');
+
+  const filteredProducts = activeProducts.filter((p) => {
+    const matchesCategory =
+      selectedCategory === 'Todos' ||
+      p.category.toLowerCase() === selectedCategory.toLowerCase();
     const matchesSearch =
       p.name.toLowerCase().includes(productSearchQuery.toLowerCase()) ||
       p.code.toLowerCase().includes(productSearchQuery.toLowerCase()) ||
@@ -50,16 +68,14 @@ export const PosView: React.FC<PosViewProps> = ({
     return matchesCategory && matchesSearch;
   });
 
-  const filteredCustomers = customers.filter(
+  const filteredCustomers = activeCustomers.filter(
     (c) =>
       c.name.toLowerCase().includes(customerSearchQuery.toLowerCase()) ||
-      c.documentNumber.includes(customerSearchQuery)
+      c.documentNumber.toLowerCase().includes(customerSearchQuery.toLowerCase())
   );
 
-  // Cart Totals calculation
+  // Cart Totals calculation (precios reales del catálogo; el servidor valida y liquida el total definitivo)
   const totalAmount = cart.reduce((sum, item) => sum + item.subtotal, 0);
-  const subtotalNeto = Math.round(totalAmount / 1.19);
-  const iva = totalAmount - subtotalNeto;
   const totalItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   // Add product to cart
@@ -135,37 +151,61 @@ export const PosView: React.FC<PosViewProps> = ({
     setCart([]);
   };
 
-  const handleRegisterPendingSale = () => {
+  const handleRegisterPendingSale = async () => {
+    if (isSubmittingSale) return;
     if (cart.length === 0) {
       onToast('La orden no tiene artículos agregados.', true);
       return;
     }
     if (!selectedCustomer) {
-      onToast('Seleccione un cliente para emitir el comprobante.', true);
+      onToast('Seleccione un cliente para registrar la venta.', true);
       return;
     }
 
-    const nextId = 1045 + Math.floor(Math.random() * 50);
-    const newSale: Partial<Sale> = {
-      id: nextId,
-      correlativeNumber: `FAC-2024-0${nextId - 940}`,
-      voucherNumber: `COMP-0000${nextId}`,
-      date: '14/11/2024',
-      time: '11:45 AM',
-      customer: selectedCustomer,
-      vendorName: `${currentUser.name} (${currentUser.roleLabel.split('·')[0].trim()})`,
-      vendorRole: currentUser.role,
-      items: [...cart],
-      subtotalNeto,
-      iva,
-      total: totalAmount,
-      status: 'PENDIENTE',
-    };
+    setIsSubmittingSale(true);
+    try {
+      const created = await onCreateSale({
+        id_cliente: Number(selectedCustomer.id),
+        items: cart.map((item) => ({
+          id_producto: item.productId,
+          cantidad: item.quantity,
+        })),
+      });
 
-    onCreateSale(newSale);
-    setCart([]);
-    onToast(`Venta #${nextId} registrada en estado PENDIENTE. Lista para validación y cobro en Caja.`, false);
+      setCart([]);
+      setSelectedCustomer(null);
+      onToast(
+        `Venta ${created.correlativeNumber} registrada en estado PENDIENTE ($${created.total.toLocaleString('es-CO')} COP).`,
+        false
+      );
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+          ? err.message
+          : 'No fue posible registrar la venta pendiente.';
+      onToast(message, true);
+    } finally {
+      setIsSubmittingSale(false);
+    }
   };
+
+  if (isLoading && products.length === 0 && customers.length === 0) {
+    return (
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <LoadingState message="Cargando catálogo de productos y clientes..." />
+      </div>
+    );
+  }
+
+  if (error && products.length === 0 && customers.length === 0) {
+    return (
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <ErrorState title="Error al cargar datos del punto de venta" message={error} onRetry={onRetry} />
+      </div>
+    );
+  }
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-6 animate-in fade-in duration-150">
@@ -188,9 +228,9 @@ export const PosView: React.FC<PosViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-blue-200/60 shadow-xs shrink-0">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span className="text-xs font-bold text-slate-700">Caja Central: Abierta</span>
-          <span className="text-xs text-slate-400">· Turno #04</span>
+          <span className="text-xs font-semibold text-slate-700">
+            Operador: {currentUser.username}
+          </span>
         </div>
       </div>
 
@@ -243,10 +283,10 @@ export const PosView: React.FC<PosViewProps> = ({
               )}
 
               {/* Autocomplete dropdown */}
-              {showCustomerDropdown && customerSearchQuery && (
+              {showCustomerDropdown && (
                 <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-20 max-h-48 overflow-y-auto">
                   {filteredCustomers.length === 0 ? (
-                    <div className="p-3 text-xs text-slate-400 text-center">No se encontraron clientes</div>
+                    <div className="p-3 text-xs text-slate-400 text-center">No se encontraron clientes activos</div>
                   ) : (
                     filteredCustomers.map((cust) => (
                       <div
@@ -261,7 +301,7 @@ export const PosView: React.FC<PosViewProps> = ({
                         <div>
                           <strong className="text-slate-900">{cust.name}</strong>
                           <span className="text-slate-400 ml-2 font-mono">
-                            {cust.documentType}: {cust.documentNumber}
+                            {cust.documentType ?? 'ID'}: {cust.documentNumber}
                           </span>
                         </div>
                         <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-bold">
@@ -275,7 +315,7 @@ export const PosView: React.FC<PosViewProps> = ({
             </div>
 
             {/* Selected Customer Card Preview */}
-            {selectedCustomer && (
+            {selectedCustomer ? (
               <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-200/70 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm shrink-0">
@@ -290,27 +330,36 @@ export const PosView: React.FC<PosViewProps> = ({
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600 mt-0.5">
                       <span className="font-mono">
-                        {selectedCustomer.documentType}: {selectedCustomer.documentNumber}
+                        {selectedCustomer.documentType ?? 'ID'}: {selectedCustomer.documentNumber}
                       </span>
                       <span>·</span>
                       <span>{selectedCustomer.phone}</span>
-                      <span>·</span>
-                      <span>{selectedCustomer.email}</span>
+                      {selectedCustomer.email && (
+                        <>
+                          <span>·</span>
+                          <span>{selectedCustomer.email}</span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 self-end sm:self-center">
                   <button
+                    type="button"
                     onClick={() => {
-                      const nextCust = customers.find((c) => c.id !== selectedCustomer.id) || customers[0];
-                      setSelectedCustomer(nextCust);
+                      setSelectedCustomer(null);
+                      setShowCustomerDropdown(true);
                     }}
                     className="text-xs text-blue-700 hover:text-blue-900 font-semibold cursor-pointer"
                   >
                     Cambiar
                   </button>
                 </div>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-lg bg-slate-50 border border-dashed border-slate-300 text-xs text-slate-500">
+                Ningún cliente seleccionado. Busca por identificación o nombre, o registra un cliente nuevo.
               </div>
             )}
           </div>
@@ -347,9 +396,10 @@ export const PosView: React.FC<PosViewProps> = ({
 
               {/* Category buttons */}
               <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
-                {categories.map((cat) => (
+                {categoryTabs.map((cat) => (
                   <button
                     key={cat}
+                    type="button"
                     onClick={() => setSelectedCategory(cat)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                       selectedCategory === cat
@@ -447,8 +497,8 @@ export const PosView: React.FC<PosViewProps> = ({
                 </span>
                 <div>
                   <h3 className="font-bold text-xs text-slate-900">Orden en Construcción</h3>
-                  <span className="text-[11px] text-slate-400 font-mono">
-                    Ticket Pre-Venta #ORD-2024-9102
+                  <span className="text-[11px] text-slate-400">
+                    Pendiente de registro en servidor
                   </span>
                 </div>
               </div>
@@ -522,16 +572,8 @@ export const PosView: React.FC<PosViewProps> = ({
             {/* Calculations Breakdown */}
             <div className="pt-3 border-t border-slate-200 space-y-2 text-xs">
               <div className="flex justify-between text-slate-600">
-                <span>Subtotal Facturable</span>
-                <span className="font-mono font-medium">${subtotalNeto.toLocaleString('es-CO')} COP</span>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Descuento Promocional</span>
-                <span className="font-mono text-emerald-600 font-medium">$0 COP</span>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>IVA (19% Régimen General)</span>
-                <span className="font-mono font-medium">${iva.toLocaleString('es-CO')} COP</span>
+                <span>Artículos en orden</span>
+                <span className="font-mono font-medium">{totalItemCount} unid.</span>
               </div>
 
               {/* Total Card */}
@@ -539,7 +581,7 @@ export const PosView: React.FC<PosViewProps> = ({
                 <div className="flex items-baseline justify-between">
                   <div className="space-y-0.5">
                     <span className="text-[11px] uppercase font-bold text-slate-500 block">
-                      TOTAL GENERAL
+                      TOTAL ESTIMADO
                     </span>
                     <span className="text-[10px] text-slate-400">Moneda Legal (COP)</span>
                   </div>
@@ -551,23 +593,26 @@ export const PosView: React.FC<PosViewProps> = ({
 
               <div className="text-[11px] text-slate-500 flex items-center gap-1 pt-1">
                 <span className="material-symbols-outlined text-[14px] text-emerald-600">verified</span>
-                <span>Precios e impuestos verificados automáticamente</span>
+                <span>El servidor valida precios, stock y calcula el total final</span>
               </div>
             </div>
 
             {/* Actions */}
             <div className="space-y-2 pt-2">
               <button
+                type="button"
                 onClick={handleRegisterPendingSale}
-                disabled={cart.length === 0}
+                disabled={cart.length === 0 || isSubmittingSale}
                 className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer ${
-                  cart.length === 0
+                  cart.length === 0 || isSubmittingSale
                     ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
                     : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-600/20 active:scale-98'
                 }`}
               >
                 <span className="material-symbols-outlined text-[18px]">assignment_turned_in</span>
-                <span>Registrar Venta Pendiente</span>
+                <span>
+                  {isSubmittingSale ? 'Registrando venta...' : 'Registrar Venta Pendiente'}
+                </span>
               </button>
 
               <div className="grid grid-cols-2 gap-2">

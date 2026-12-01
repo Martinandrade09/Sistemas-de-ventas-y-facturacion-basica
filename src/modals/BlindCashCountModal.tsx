@@ -1,14 +1,30 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CashSession, User } from '../types';
+import { CloseCashResult } from '../services/api/cajaService';
+import { ApiError } from '../services/api/httpClient';
 
 interface BlindCashCountModalProps {
-  session: CashSession;
+  session: CashSession | null;
   isOpen: boolean;
   onClose: () => void;
   currentUser: User;
   onToast: (msg: string, isError?: boolean) => void;
-  onCompleteArqueo?: (difference: number, countedTotal: number) => void;
+  onCompleteArqueo?: (countedTotal: number) => Promise<CloseCashResult>;
 }
+
+const ZERO_COUNTS: { [key: string]: number } = {
+  b100k: 0,
+  b50k: 0,
+  b20k: 0,
+  b10k: 0,
+  b5k: 0,
+  b2k: 0,
+  m1000: 0,
+  m500: 0,
+  m200: 0,
+  m100: 0,
+  m50: 0,
+};
 
 export const BlindCashCountModal: React.FC<BlindCashCountModalProps> = ({
   session,
@@ -18,32 +34,20 @@ export const BlindCashCountModal: React.FC<BlindCashCountModalProps> = ({
   onToast,
   onCompleteArqueo,
 }) => {
-  if (!isOpen) return null;
-
-  // Expected theoretical cash in drawer
-  const expectedCash = session.openingBalance + session.totalSalesCash - session.totalOutflows - session.totalRefunds;
-
-  // Bill and Coin Denominations counters state initialized to balance out to expected ($890,000)
-  // 5x $100,000 = $500,000
-  // 6x $50,000 = $300,000
-  // 4x $20,000 = $80,000
-  // 1x $10,000 = $10,000
-  // Total = $890,000
-  const [counts, setCounts] = useState<{ [key: string]: number }>({
-    b100k: 5,
-    b50k: 6,
-    b20k: 4,
-    b10k: 1,
-    b5k: 0,
-    b2k: 0,
-    m1000: 0,
-    m500: 0,
-    m200: 0,
-    m100: 0,
-    m50: 0,
-  });
-
+  const [counts, setCounts] = useState<{ [key: string]: number }>(ZERO_COUNTS);
   const [revealExpected, setRevealExpected] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setCounts(ZERO_COUNTS);
+    setRevealExpected(false);
+    setIsClosing(false);
+  }, [isOpen]);
+
+  if (!isOpen || !session) return null;
+
+  const expectedCash = session.openingBalance + session.totalSalesCash - session.totalOutflows - session.totalRefunds;
 
   const denominationValues: { key: string; label: string; value: number; type: 'billete' | 'moneda' }[] = [
     { key: 'b100k', label: '$100,000', value: 100000, type: 'billete' },
@@ -72,16 +76,30 @@ export const BlindCashCountModal: React.FC<BlindCashCountModalProps> = ({
     }));
   };
 
-  const handleFinishArqueo = () => {
-    onCompleteArqueo?.(difference, totalCalculated);
-    if (difference === 0) {
-      onToast('Arqueo de Caja Exitoso: Cuadre perfecto sin faltantes ni sobrantes ($0 COP).', false);
-    } else if (difference > 0) {
-      onToast(`Arqueo registrado con SOBRANTE de +$${difference.toLocaleString('es-CO')} COP. Se registra en bitácora de auditoría.`, false);
-    } else {
-      onToast(`Arqueo registrado con FALTANTE de -$${Math.abs(difference).toLocaleString('es-CO')} COP. Alerta emitida a Administración.`, true);
+  const handleFinishArqueo = async () => {
+    if (isClosing || !onCompleteArqueo) return;
+    setIsClosing(true);
+    try {
+      const result = await onCompleteArqueo(totalCalculated);
+      if (result.estadoArqueo === 'CUADRADO') {
+        onToast('Caja cerrada y arqueo cuadrado sin diferencias ($0 COP).', false);
+      } else if (result.estadoArqueo === 'SOBRANTE') {
+        onToast(`Caja cerrada con SOBRANTE de +$${result.diferencia.toLocaleString('es-CO')} COP.`, false);
+      } else {
+        onToast(`Caja cerrada con FALTANTE de -$${Math.abs(result.diferencia).toLocaleString('es-CO')} COP.`, true);
+      }
+      onClose();
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+          ? err.message
+          : 'No fue posible cerrar la caja.';
+      onToast(msg, true);
+    } finally {
+      setIsClosing(false);
     }
-    onClose();
   };
 
   return (
@@ -273,16 +291,20 @@ export const BlindCashCountModal: React.FC<BlindCashCountModalProps> = ({
           </span>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={onClose}
-              className="px-4 py-2 bg-white text-slate-700 font-semibold rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer"
+              disabled={isClosing}
+              className="px-4 py-2 bg-white text-slate-700 font-semibold rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
             >
               Cancelar
             </button>
             <button
+              type="button"
               onClick={handleFinishArqueo}
-              className="px-5 py-2 bg-slate-900 hover:bg-blue-600 text-white font-bold rounded-lg transition-colors shadow-sm cursor-pointer"
+              disabled={isClosing}
+              className="px-5 py-2 bg-slate-900 hover:bg-blue-600 disabled:opacity-50 text-white font-bold rounded-lg transition-colors shadow-sm cursor-pointer"
             >
-              Confirmar y Asentar Acta de Arqueo
+              {isClosing ? 'Cerrando caja...' : 'Confirmar Cierre de Caja'}
             </button>
           </div>
         </div>

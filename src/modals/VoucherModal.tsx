@@ -205,13 +205,10 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
 
               <div className={`thermal-right-reset space-y-1 ${isThermalPreview ? 'text-left' : 'sm:text-right'}`}>
                 <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">
-                  Datos de Emisión Fiscal
+                  Datos de Emisión
                 </span>
                 <p className="text-slate-700">
-                  Fecha y Hora: <strong>{sale.date} · {sale.time}</strong>
-                </p>
-                <p className="text-slate-700">
-                  Caja: <strong>Caja #{sale.cashRegisterId || 4} (Terminal 01)</strong>
+                  Fecha y Hora: <strong>{sale.voucherDate || `${sale.date} · ${sale.time}`}</strong>
                 </p>
                 <p className="text-slate-700">
                   Cajero / Vendedor: <strong>{sale.cashierName || sale.vendorName}</strong>
@@ -222,6 +219,11 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
                     {sale.paymentMethod || 'PENDIENTE DE PAGO'}
                   </strong>
                 </p>
+                {sale.referenceNumber && (
+                  <p className="text-slate-700">
+                    Referencia: <strong className="font-mono">{sale.referenceNumber}</strong>
+                  </p>
+                )}
               </div>
             </div>
 
@@ -267,18 +269,22 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
               </div>
 
               <div className={`w-full space-y-1.5 self-end ${isThermalPreview ? '' : 'sm:w-64'}`}>
-                <div className="flex justify-between text-slate-600">
-                  <span>Subtotal Facturable:</span>
-                  <span className="font-mono font-semibold">
-                    ${sale.subtotalNeto.toLocaleString('es-CO')} COP
-                  </span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>IVA Discriminado (19%):</span>
-                  <span className="font-mono font-semibold">
-                    ${sale.iva.toLocaleString('es-CO')} COP
-                  </span>
-                </div>
+                {sale.iva > 0 && (
+                  <>
+                    <div className="flex justify-between text-slate-600">
+                      <span>Subtotal Facturable:</span>
+                      <span className="font-mono font-semibold">
+                        ${sale.subtotalNeto.toLocaleString('es-CO')} COP
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-slate-600">
+                      <span>IVA Discriminado:</span>
+                      <span className="font-mono font-semibold">
+                        ${sale.iva.toLocaleString('es-CO')} COP
+                      </span>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-between text-base font-bold text-slate-900 pt-2 border-t border-slate-300">
                   <span>TOTAL LIQUIDADO:</span>
                   <span className="font-mono text-blue-600">
@@ -313,10 +319,10 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
                 </div>
                 <div className="text-[10px] text-slate-500 space-y-0.5">
                   <span className="uppercase font-bold tracking-wider text-slate-700 block">
-                    Código de Verificación Digital
+                    Comprobante Oficial
                   </span>
                   <span className="font-mono text-slate-600 block break-all max-w-xs">
-                    {sale.verificationHash || 'e4d909c290d0f0b1ca068ffaddf22cbd0a1f9401b874'}
+                    {sale.voucherNumber} · {sale.correlativeNumber} ({sale.voucherStatus || sale.status})
                   </span>
                   <span>Comprobante emitido por el sistema de facturación.</span>
                 </div>
