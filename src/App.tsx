@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useRef, useCallback, useEffect } from 'react';
 import { CheckCircle2, AlertTriangle, X } from 'lucide-react';
 import {
   INITIAL_CASH_MOVEMENTS,
@@ -50,6 +50,8 @@ import { saleService, SaleCreatePayload } from './services/api/saleService';
 import { cajaService, CloseCashResult } from './services/api/cajaService';
 import { LoadingState } from './components/ui';
 
+const SalesChartsView = lazy(() => import('./views/SalesChartsView'));
+
 const EMPTY_CLOSED_CASH_SESSION: CashSession = {
   id: 0,
   registerNumber: 'Sin caja abierta',
@@ -73,6 +75,11 @@ export default function App() {
 
   // Navigation State
   const [activeTab, setActiveTab] = useState<string>('panel-general');
+  const [openSalesHistory, setOpenSalesHistory] = useState(false);
+  const navigateToModule = (tab: string) => {
+    setOpenSalesHistory(false);
+    setActiveTab(tab);
+  };
 
   // Recuperar sesión activa al cargar la aplicación y manejar expiración 401
   useEffect(() => {
@@ -506,10 +513,6 @@ export default function App() {
     setIsStockModalOpen(true);
   };
 
-  const handlePaySaleFromDashboard = (sale: Sale) => {
-    setActiveTab('control-de-caja');
-  };
-
   // 6. Cash Opening & Closing Handlers (API real)
   const handleOpenCashRegister = async (saldoInicial: number): Promise<void> => {
     const opened = await cajaService.abrir(saldoInicial);
@@ -578,7 +581,7 @@ export default function App() {
       {/* 1. Sidebar & Top Application Header */}
       <Navbar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={navigateToModule}
         currentUser={currentUser}
         onLogout={handleLogout}
       />
@@ -590,13 +593,18 @@ export default function App() {
           <DashboardView
             sales={sales}
             products={products}
-            cashSession={cashSession ?? EMPTY_CLOSED_CASH_SESSION}
+            cashSession={cashSession}
             currentUser={currentUser}
             notifications={notifications}
-            onNavigate={setActiveTab}
+            isLoading={isLoadingMasterData}
+            error={masterDataError}
+            onRetry={loadMasterData}
+            onNavigate={navigateToModule}
+            onOpenSalesHistory={() => {
+              setOpenSalesHistory(true);
+              setActiveTab('reportes-gestion');
+            }}
             onViewVoucher={handleViewVoucher}
-            onPaySale={handlePaySaleFromDashboard}
-            onOpenStockModal={handleOpenStockModal}
             onOpenCashClosingModal={() => setIsBlindCountModalOpen(true)}
             onMarkNotificationRead={handleMarkNotificationRead}
             onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
@@ -655,9 +663,16 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'graficas-ventas' && canAccessTab(currentUser.role, 'graficas-ventas') && (
+          <Suspense fallback={<LoadingState message="Cargando gráficas de ventas…" />}>
+            <SalesChartsView sales={sales} isLoading={isLoadingMasterData} error={masterDataError} onRetry={loadMasterData} />
+          </Suspense>
+        )}
+
         {activeTab === 'reportes-gestion' && canAccessTab(currentUser.role, 'reportes-gestion') && (
           <ReportsView
             sales={sales}
+            startInSalesHistory={openSalesHistory}
             products={products}
             kardexMovements={kardexMovements}
             cashSession={cashSession ?? EMPTY_CLOSED_CASH_SESSION}

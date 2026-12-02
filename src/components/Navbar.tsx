@@ -5,6 +5,7 @@ import {
   Wallet,
   Package,
   BarChart3,
+  ChartLine,
   Store,
   LogOut,
   Menu,
@@ -59,6 +60,12 @@ const NAV_ITEMS: NavItemConfig[] = [
     label: 'Reportes de Gestión',
     description: 'Historial de ventas, auditoría y anulaciones',
     Icon: BarChart3,
+  },
+  {
+    id: 'graficas-ventas',
+    label: 'Gráficas de Ventas',
+    description: 'Ventas pagadas por hora y por día',
+    Icon: ChartLine,
   },
 ];
 
