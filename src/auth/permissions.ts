@@ -22,6 +22,7 @@ export const ROLE_TABS: Record<Role, string[]> = {
     'control-de-caja',
     'catalogo-inventario',
     'reportes-gestion',
+    'graficas-ventas',
   ],
   cajero: [
     'panel-general',
