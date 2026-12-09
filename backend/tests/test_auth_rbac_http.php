@@ -231,56 +231,25 @@ class HttpAuthTester {
             "Consulta autorizada para CAJERO (HTTP {$res['status']})"
         );
 
-        // 14. Login como VENDEDOR
+        // Una cuenta heredada de vendedor no puede abrir una sesión.
         $this->clearCookies();
-        $pwVendedor = chr(83).chr(118).'Vendedor'.'2024'.'!';
         $res = $this->request('/auth.php?action=login', 'POST', [
             'usuario' => 'vendedor_test',
-            'password' => $pwVendedor
+            'password' => chr(83).chr(118).'Vendedor'.'2024'.'!'
         ]);
         $this->assertTest(
             'VENDEDOR-01',
-            'Login exitoso como vendedor_test (VENDEDOR)',
-            $res['status'] === 200 && ($res['body']['data']['usuario']['rol_nombre'] ?? '') === 'VENDEDOR',
-            "Rol retornado: " . ($res['body']['data']['usuario']['rol_nombre'] ?? 'N/A')
+            'Acceso rechazado para vendedor_test',
+            in_array($res['status'], [401, 403], true),
+            "Respuesta HTTP {$res['status']}"
         );
 
-        // 15. Vendedor intentando acceder a caja activa -> 403 Forbidden
-        $res = $this->request('/caja.php?action=activa');
+        $res = $this->request('/auth.php?action=me');
         $this->assertTest(
             'VENDEDOR-02',
-            'Vendedor intentando acceder a caja (Requiere CAJERO o ADMIN)',
-            $res['status'] === 403,
-            "Acceso denegado correctamente con HTTP 403"
-        );
-
-        // 16. Vendedor intentando anular venta -> 403 Forbidden
-        $res = $this->request('/ventas.php?action=anular&id=1', 'POST', [
-            'motivo' => 'Intento de anulación'
-        ]);
-        $this->assertTest(
-            'VENDEDOR-03',
-            'Vendedor intentando anular venta (Requiere ADMINISTRADOR)',
-            $res['status'] === 403,
-            "Acceso denegado correctamente con HTTP 403"
-        );
-
-        // 17. Vendedor consultando productos en catálogo -> Permitido
-        $res = $this->request('/productos.php');
-        $this->assertTest(
-            'VENDEDOR-04',
-            'Vendedor consultando catálogo de productos',
-            $res['status'] === 200 && is_array($res['body']['data'] ?? null),
-            "Consulta permitida para VENDEDOR (HTTP 200)"
-        );
-
-        // 18. Vendedor consultando sus ventas (debe filtrar solo las suyas automáticamente)
-        $res = $this->request('/ventas.php');
-        $this->assertTest(
-            'VENDEDOR-05',
-            'Vendedor consultando listado de ventas (aislado a su id_vendedor)',
-            $res['status'] === 200,
-            "Listado filtrado devuelto correctamente"
+            'El intento de acceso no crea una sesión',
+            $res['status'] === 401,
+            "Respuesta HTTP {$res['status']}"
         );
 
         // Limpiar

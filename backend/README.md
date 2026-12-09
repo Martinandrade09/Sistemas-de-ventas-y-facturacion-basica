@@ -38,11 +38,11 @@ El backend implementa autenticación basada en **sesiones nativas de PHP del lad
 | **Crear/Editar/Eliminar Producto** | `POST/PUT/DELETE /api/productos.php` | `ADMINISTRADOR` | 403 Forbidden |
 | **Ajuste de Stock / Kardex** | `POST /api/productos.php?action=ajuste_stock` / `kardex` | `ADMINISTRADOR` | 403 Forbidden |
 | **Listar / Ver Clientes** | `GET /api/clientes.php` | Autenticado | 401 No autenticado |
-| **Crear / Editar Clientes** | `POST/PUT /api/clientes.php` | `ADMINISTRADOR`, `VENDEDOR`, `CAJERO` | 403 Forbidden |
+| **Crear / Editar Clientes** | `POST/PUT /api/clientes.php` | `ADMINISTRADOR`, `CAJERO` | 403 Forbidden |
 | **Desactivar Cliente** | `DELETE /api/clientes.php?id={id}` | `ADMINISTRADOR` | 403 Forbidden |
 | **Caja (Apertura, Cierre, Arqueo, Mov.)** | `GET/POST /api/caja.php` | `ADMINISTRADOR`, `CAJERO` (aislado por usuario) | 403 Forbidden |
-| **Listar Ventas** | `GET /api/ventas.php` | Autenticado (Vendedor filtrado a sus propias ventas) | 401 No autenticado |
-| **Crear Venta (Borrador)** | `POST /api/ventas.php?action=crear` | `ADMINISTRADOR`, `VENDEDOR` (`id_vendedor` inyectado) | 403 Forbidden |
+| **Listar Ventas** | `GET /api/ventas.php` | Autenticado | 401 No autenticado |
+| **Crear Venta (Borrador)** | `POST /api/ventas.php?action=crear` | `ADMINISTRADOR`, `CAJERO` (`id_vendedor` inyectado) | 403 Forbidden |
 | **Pagar / Cobrar Venta** | `POST /api/ventas.php?action=pagar&id={id}` | `ADMINISTRADOR`, `CAJERO` (`id_cajero` inyectado) | 403 Forbidden |
 | **Anular Venta** | `POST /api/ventas.php?action=anular&id={id}` | `ADMINISTRADOR` | 403 Forbidden |
 
@@ -95,7 +95,7 @@ El backend implementa autenticación basada en **sesiones nativas de PHP del lad
 ### 2. Clientes (`/api/clientes.php`)
 - `GET /api/clientes.php` (Listar clientes, soporta `?buscar=termino&estado=ACTIVO`)
 - `GET /api/clientes.php?id={id}` (Detalle del cliente)
-- `POST /api/clientes.php` (Crear cliente - Requiere Admin, Vendedor o Cajero)
+- `POST /api/clientes.php` (Crear cliente - Requiere Admin o Cajero)
   - Body: `{"identificacion": "12345678", "nombres": "Juan", "apellidos": "Pérez", "telefono": "3001234567", "correo": "juan@email.com", "direccion": "Calle 1"}`
 - `PUT /api/clientes.php?id={id}` (Actualizar cliente)
 - `DELETE /api/clientes.php?id={id}` (Desactivar cliente - Requiere Administrador)
@@ -130,9 +130,9 @@ El backend implementa autenticación basada en **sesiones nativas de PHP del lad
 ---
 
 ### 5. Ventas y Facturación Atómica (`/api/ventas.php`)
-- `GET /api/ventas.php` (Listar ventas: Vendedor solo ve las propias; Administrador y Cajero ven todas)
+- `GET /api/ventas.php` (Listar ventas: Administrador y Cajero)
 - `GET /api/ventas.php?id={id}` (Detalle completo con items, pago y comprobante)
-- `POST /api/ventas.php?action=crear` (Crea venta PENDIENTE - Requiere Administrador o Vendedor)
+- `POST /api/ventas.php?action=crear` (Crea venta PENDIENTE - Requiere Administrador o Cajero)
   - Body: `{"id_cliente": 1, "items": [{"id_producto": 1, "cantidad": 1}]}`
   - *Nota: `id_vendedor` se inyecta desde la sesión del usuario autenticado.*
 - `POST /api/ventas.php?action=pagar&id={id_venta}` (Cobro atómico ACID - Requiere Administrador o Cajero)

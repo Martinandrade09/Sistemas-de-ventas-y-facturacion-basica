@@ -14,12 +14,10 @@ START TRANSACTION;
 -- 1. Roles
 INSERT INTO roles (nombre) VALUES ('Administrador') ON DUPLICATE KEY UPDATE id_rol = id_rol;
 INSERT INTO roles (nombre) VALUES ('Cajero') ON DUPLICATE KEY UPDATE id_rol = id_rol;
-INSERT INTO roles (nombre) VALUES ('Vendedor') ON DUPLICATE KEY UPDATE id_rol = id_rol;
 
 -- 2. Usuarios (hashes Bcrypt generados con PHP password_hash)
 INSERT INTO usuarios (usuario,password_hash,id_rol,estado) SELECT 'admin_test', '$2y$12$m/ayfqmWoAqlPQekRfsJD.882MVOYEZ8qIs1yBQFEzFACEKgT96Yi', r.id_rol, 'ACTIVO' FROM roles r WHERE r.nombre='Administrador' ON DUPLICATE KEY UPDATE id_usuario = id_usuario;
 INSERT INTO usuarios (usuario,password_hash,id_rol,estado) SELECT 'cajero_test', '$2y$12$8WxoyK5f1cp6WD23M0kIiO9LyerN2i2nb/9LKZ6wVRes8ILZE3.FS', r.id_rol, 'ACTIVO' FROM roles r WHERE r.nombre='Cajero' ON DUPLICATE KEY UPDATE id_usuario = id_usuario;
-INSERT INTO usuarios (usuario,password_hash,id_rol,estado) SELECT 'vendedor_test', '$2y$12$h0JSFIyQ8ypVCP4pKpdOeeorXxZfY.0v7h6BpQtOQjFuiOAjFnPlC', r.id_rol, 'ACTIVO' FROM roles r WHERE r.nombre='Vendedor' ON DUPLICATE KEY UPDATE id_usuario = id_usuario;
 
 -- 3. Categorias
 INSERT INTO categorias (nombre,estado) VALUES ('Computadores','ACTIVO') ON DUPLICATE KEY UPDATE id_categoria=id_categoria;

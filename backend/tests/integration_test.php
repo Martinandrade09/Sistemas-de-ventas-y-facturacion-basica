@@ -121,24 +121,24 @@ class IntegrationTestSuite {
 
     public function testDatosSeed(): void {
         // Roles
-        $roles = (int)$this->db->query("SELECT COUNT(*) FROM sistema_ventas.roles")->fetchColumn();
-        $this->assert('S-01', 'Conteo de roles', '3 roles', "$roles roles", $roles === 3);
+        $roles = (int)$this->db->query("SELECT COUNT(*) FROM sistema_ventas.roles WHERE UPPER(nombre) IN ('ADMINISTRADOR', 'CAJERO')")->fetchColumn();
+        $this->assert('S-01', 'Conteo de roles', '2 roles', "$roles roles", $roles === 2);
 
-        $nombresRoles = $this->db->query("SELECT nombre FROM sistema_ventas.roles ORDER BY id_rol")->fetchAll(PDO::FETCH_COLUMN);
-        $rolesEsperados = ['ADMINISTRADOR', 'CAJERO', 'VENDEDOR'];
+        $nombresRoles = $this->db->query("SELECT nombre FROM sistema_ventas.roles WHERE UPPER(nombre) IN ('ADMINISTRADOR', 'CAJERO') ORDER BY id_rol")->fetchAll(PDO::FETCH_COLUMN);
+        $rolesEsperados = ['ADMINISTRADOR', 'CAJERO'];
         $this->assert('S-02', 'Nombres de roles correctos', implode(', ', $rolesEsperados), implode(', ', $nombresRoles), $nombresRoles == $rolesEsperados);
 
         // Usuarios
-        $usuarios = (int)$this->db->query("SELECT COUNT(*) FROM sistema_ventas.usuarios WHERE estado='ACTIVO'")->fetchColumn();
-        $this->assert('S-03', 'Conteo de usuarios activos', '3 usuarios ACTIVO', "$usuarios usuarios", $usuarios === 3);
+        $usuarios = (int)$this->db->query("SELECT COUNT(*) FROM sistema_ventas.usuarios u JOIN sistema_ventas.roles r ON r.id_rol = u.id_rol WHERE u.estado='ACTIVO' AND UPPER(r.nombre) IN ('ADMINISTRADOR', 'CAJERO')")->fetchColumn();
+        $this->assert('S-03', 'Conteo de usuarios activos', '2 usuarios ACTIVO', "$usuarios usuarios", $usuarios === 2);
 
         $usuariosNames = $this->db->query("SELECT usuario FROM sistema_ventas.usuarios ORDER BY id_usuario")->fetchAll(PDO::FETCH_COLUMN);
         $this->assert(
             'S-04',
             'Usuarios del sistema presentes',
-            'admin_test, cajero_test, vendedor_test',
+            'admin_test, cajero_test',
             implode(', ', $usuariosNames),
-            in_array('admin_test', $usuariosNames) && in_array('cajero_test', $usuariosNames) && in_array('vendedor_test', $usuariosNames)
+            in_array('admin_test', $usuariosNames) && in_array('cajero_test', $usuariosNames)
         );
 
         // Categorías

@@ -4,14 +4,12 @@ USE sistema_ventas;
 -- 1. ROLES
 INSERT IGNORE INTO roles (id_rol, nombre) VALUES
 (1, 'ADMINISTRADOR'),
-(2, 'CAJERO'),
-(3, 'VENDEDOR');
+(2, 'CAJERO');
 
--- 2. USUARIOS (Password por defecto: admin123, cajero123, vendedor123)
+-- 2. USUARIOS (Password por defecto: admin123, cajero123)
 INSERT IGNORE INTO usuarios (id_usuario, usuario, password_hash, id_rol, estado) VALUES
 (1, 'carlos.admin', '$2y$10$YFHfyekBBe8qluk9bSNPpu9OXkcUEe3D.oLVCAeUodVNEE/3Guke6', 1, 'ACTIVO'),
-(2, 'andres.cajero', '$2y$10$YFHfyekBBe8qluk9bSNPpu9OXkcUEe3D.oLVCAeUodVNEE/3Guke6', 2, 'ACTIVO'),
-(3, 'laura.vendedora', '$2y$10$YFHfyekBBe8qluk9bSNPpu9OXkcUEe3D.oLVCAeUodVNEE/3Guke6', 3, 'ACTIVO');
+(2, 'andres.cajero', '$2y$10$YFHfyekBBe8qluk9bSNPpu9OXkcUEe3D.oLVCAeUodVNEE/3Guke6', 2, 'ACTIVO');
 
 -- 3. CLIENTES
 INSERT IGNORE INTO clientes (id_cliente, identificacion, nombres, apellidos, telefono, correo, direccion, estado) VALUES

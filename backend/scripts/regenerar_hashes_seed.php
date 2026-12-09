@@ -13,7 +13,6 @@
 $credenciales = [
     'admin_test'    => 'SvAdmin2024!',
     'cajero_test'   => 'SvCajero2024!',
-    'vendedor_test' => 'SvVendedor2024!',
 ];
 
 echo "=== Generación de hashes Bcrypt para seed.sql ===" . PHP_EOL;
