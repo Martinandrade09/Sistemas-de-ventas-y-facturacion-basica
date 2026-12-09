@@ -9,7 +9,7 @@ En Railway, `railway.toml` inicializa el esquema y los roles en la base indicada
 1. Crea un servicio MySQL 8 con almacenamiento persistente y comunicación privada con TechPOS.
 2. En una base nueva, aplica `database/schema.sql` con el usuario de provisión. El esquema crea y selecciona la base `sistema_ventas`.
 3. Configura el servicio web para construir el Dockerfile de la raíz. Asigna al servicio las variables `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASS`. Usa el host privado de MySQL y un usuario de aplicación con acceso solo a `sistema_ventas`.
-4. Configura el puerto de destino 80 y la comprobación de disponibilidad `/healthz.php`. La ruta verifica que PHP se puede conectar a MySQL y que existe la tabla de roles.
+4. Configura el puerto de destino 80 y la comprobación de disponibilidad `/healthz`. La ruta verifica que PHP se puede conectar a MySQL y que existe la tabla de roles.
 5. Mantén una sola réplica web. Las sesiones PHP se guardan en el contenedor y se reinician al reemplazarlo.
 
 ## Crear la primera cuenta y acceder

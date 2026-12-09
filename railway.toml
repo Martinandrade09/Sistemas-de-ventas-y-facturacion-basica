@@ -3,6 +3,6 @@ dockerfilePath = "Dockerfile"
 
 [deploy]
 preDeployCommand = ["php /opt/techpos/deploy/initialize-database.php"]
-healthcheckPath = "/healthz.php"
+healthcheckPath = "/healthz"
 healthcheckTimeout = 120
 numReplicas = 1
