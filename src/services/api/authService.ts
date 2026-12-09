@@ -24,7 +24,6 @@ const mapBackendRole = (rolNombre: string): Role => {
   const normalized = rolNombre.trim().toUpperCase();
   if (normalized === 'ADMINISTRADOR') return 'admin';
   if (normalized === 'CAJERO') return 'cajero';
-  if (normalized === 'VENDEDOR') return 'vendedor';
   throw new ApiError(`Rol de servidor no reconocido: ${rolNombre}`, 403);
 };
 

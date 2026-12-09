@@ -4,6 +4,7 @@ import { generateManagementPdfReport } from '../utils/pdfReportGenerator';
 
 interface ReportsViewProps {
   sales: Sale[];
+  startInSalesHistory: boolean;
   products: Product[];
   kardexMovements: KardexMovement[];
   cashSession: CashSession;
@@ -31,6 +32,7 @@ const formatDisplayDate = (isoDate: string): string => {
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
   sales,
+  startInSalesHistory,
   products,
   kardexMovements,
   cashSession,
@@ -42,12 +44,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onToast,
 }) => {
   // Active Sub-tab state
-  const [activeSubTab, setActiveSubTab] = useState<'ventas-diarias' | 'arqueo-caja' | 'stock-critico' | 'historial-ventas'>('stock-critico');
+  const [activeSubTab, setActiveSubTab] = useState<'ventas-diarias' | 'arqueo-caja' | 'stock-critico' | 'historial-ventas'>(
+    startInSalesHistory ? 'historial-ventas' : 'stock-critico'
+  );
 
   // Filters for Historial General de Ventas
   const [statusFilter, setStatusFilter] = useState<'TODOS' | 'PAGADA' | 'PENDIENTE' | 'ANULADA'>('TODOS');
   const [vendorFilter, setVendorFilter] = useState('TODOS');
-  const [dateFilter, setDateFilter] = useState('14/11/2024');
+  const [dateFilter, setDateFilter] = useState('');
 
   // Collapsible Kardex Audit Panel state & filters
   const [isKardexPanelOpen, setIsKardexPanelOpen] = useState(true);

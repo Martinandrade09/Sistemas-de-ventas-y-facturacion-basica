@@ -5,11 +5,11 @@ import {
   Wallet,
   Package,
   BarChart3,
+  ChartLine,
   Store,
   LogOut,
   Menu,
   X,
-  ShieldCheck,
 } from 'lucide-react';
 import { User } from '../types';
 import { canAccessTab, ROLE_LABELS } from '../auth/permissions';
@@ -59,6 +59,12 @@ const NAV_ITEMS: NavItemConfig[] = [
     label: 'Reportes de Gestión',
     description: 'Historial de ventas, auditoría y anulaciones',
     Icon: BarChart3,
+  },
+  {
+    id: 'graficas-ventas',
+    label: 'Gráficas de Ventas',
+    description: 'Ventas pagadas por hora y por día',
+    Icon: ChartLine,
   },
 ];
 
@@ -164,35 +170,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           );
         })}
       </nav>
-
-      {/* Authenticated User Footer in Sidebar */}
-      <div className="p-3 border-t border-white/10 space-y-2.5 shrink-0">
-        <div className="px-2.5 py-2 rounded-md bg-white/[0.06] border border-white/10">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-            <span className="text-sm font-medium text-white truncate">
-              {currentUser.username}
-            </span>
-          </div>
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <span className="text-xs text-slate-300 truncate">
-              {ROLE_LABELS[currentUser.role] || currentUser.roleLabel}
-            </span>
-            <span className="text-[11px] text-slate-400 font-mono">
-              {currentUser.code}
-            </span>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleLogoutClick}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md text-sm font-medium text-slate-200 hover:text-white hover:bg-red-600/80 border border-white/10 transition-colors cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" aria-hidden="true" />
-          <span>Cerrar sesión</span>
-        </button>
-      </div>
     </div>
   );
 

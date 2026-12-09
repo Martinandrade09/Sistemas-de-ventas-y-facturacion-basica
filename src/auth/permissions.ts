@@ -7,7 +7,7 @@ import { Role } from '../types';
  *
  * Este módulo define qué pestañas y qué acciones puede ejecutar
  * cada rol en la interfaz, alineado con el RBAC del servidor PHP
- * (ADMINISTRADOR, CAJERO, VENDEDOR). La autorización definitiva se
+ * (ADMINISTRADOR, CAJERO). La autorización definitiva se
  * valida siempre en el backend.
  *
  * Para agregar un permiso: editar ROLE_TABS o ROLE_ACTIONS aquí.
@@ -22,14 +22,12 @@ export const ROLE_TABS: Record<Role, string[]> = {
     'control-de-caja',
     'catalogo-inventario',
     'reportes-gestion',
+    'graficas-ventas',
   ],
   cajero: [
     'panel-general',
     'punto-de-venta',
     'control-de-caja',
-  ],
-  vendedor: [
-    'punto-de-venta',
   ],
 };
 
@@ -44,7 +42,6 @@ export const ROLE_ACTIONS: Record<Role, string[]> = {
   cajero: [
     'cash_closing',         // El cajero puede ejecutar el arqueo de su turno
   ],
-  vendedor: [],
 };
 
 /** Verifica si un rol puede ver una pestaña */
@@ -63,5 +60,4 @@ export const getDefaultTab = (role: Role): string =>
 export const ROLE_LABELS: Record<Role, string> = {
   admin:    'Administrador',
   cajero:   'Cajero Operativo',
-  vendedor: 'Vendedor de Mostrador',
 };

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useRef, useCallback, useEffect } from 'react';
 import { CheckCircle2, AlertTriangle, X } from 'lucide-react';
 import {
   INITIAL_CASH_MOVEMENTS,
@@ -32,7 +32,7 @@ import { ReportsView } from './views/ReportsView';
 import { VoidSaleModal } from './modals/VoidSaleModal';
 import { VoucherModal } from './modals/VoucherModal';
 import { StockAdjustmentModal } from './modals/StockAdjustmentModal';
-import { BlindCashCountModal } from './modals/BlindCashCountModal';
+import { BlindCashCountModal, CashCloseReport } from './modals/BlindCashCountModal';
 import { NewCustomerModal } from './modals/NewCustomerModal';
 import { ProductFormModal } from './modals/ProductFormModal';
 import { LoginView } from './views/LoginView';
@@ -48,7 +48,9 @@ import { categoryService } from './services/api/categoryService';
 import { customerService, CustomerCreatePayload } from './services/api/customerService';
 import { saleService, SaleCreatePayload } from './services/api/saleService';
 import { cajaService, CloseCashResult } from './services/api/cajaService';
-import { LoadingState } from './components/ui';
+import { Button, LoadingState, Modal } from './components/ui';
+
+const SalesChartsView = lazy(() => import('./views/SalesChartsView'));
 
 const EMPTY_CLOSED_CASH_SESSION: CashSession = {
   id: 0,
@@ -73,6 +75,11 @@ export default function App() {
 
   // Navigation State
   const [activeTab, setActiveTab] = useState<string>('panel-general');
+  const [openSalesHistory, setOpenSalesHistory] = useState(false);
+  const navigateToModule = (tab: string) => {
+    setOpenSalesHistory(false);
+    setActiveTab(tab);
+  };
 
   // Recuperar sesión activa al cargar la aplicación y manejar expiración 401
   useEffect(() => {
@@ -143,6 +150,10 @@ export default function App() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
   const [isBlindCountModalOpen, setIsBlindCountModalOpen] = useState(false);
+  const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
+  const [automaticCloseReport, setAutomaticCloseReport] = useState<CloseCashResult | null>(null);
+  const [isClosingCash, setIsClosingCash] = useState(false);
+  const closeInProgress = useRef(false);
   const [isNewCustomerModalOpen, setIsNewCustomerModalOpen] = useState(false);
 
   // Toast Notification State
@@ -191,6 +202,8 @@ export default function App() {
     setIsProductModalOpen(false);
     setEditingProduct(null);
     setIsBlindCountModalOpen(false);
+    setIsExpenseModalOpen(false);
+    setAutomaticCloseReport(null);
     setIsNewCustomerModalOpen(false);
   }, []);
 
@@ -506,10 +519,6 @@ export default function App() {
     setIsStockModalOpen(true);
   };
 
-  const handlePaySaleFromDashboard = (sale: Sale) => {
-    setActiveTab('control-de-caja');
-  };
-
   // 6. Cash Opening & Closing Handlers (API real)
   const handleOpenCashRegister = async (saldoInicial: number): Promise<void> => {
     const opened = await cajaService.abrir(saldoInicial);
@@ -522,7 +531,7 @@ export default function App() {
     showToast(`Caja #${opened.id} abierta exitosamente.`, false);
   };
 
-  const handleCompleteArqueo = async (countedTotal: number): Promise<CloseCashResult> => {
+  const handleCompleteArqueo = async (countedTotal?: number): Promise<CloseCashResult> => {
     if (!currentUser || !cashSession) {
       throw new ApiError('No hay una caja activa para cerrar.', 400);
     }
@@ -544,6 +553,24 @@ export default function App() {
       ),
     ]);
     return result;
+  };
+
+  const handleCloseCashClick = async () => {
+    if (currentUser?.role !== 'cajero') {
+      setIsBlindCountModalOpen(true);
+      return;
+    }
+    if (closeInProgress.current) return;
+    closeInProgress.current = true;
+    setIsClosingCash(true);
+    try {
+      setAutomaticCloseReport(await handleCompleteArqueo());
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No fue posible cerrar la caja.', true);
+    } finally {
+      closeInProgress.current = false;
+      setIsClosingCash(false);
+    }
   };
 
   const handleMarkNotificationRead = useCallback((id: string) => {
@@ -578,7 +605,7 @@ export default function App() {
       {/* 1. Sidebar & Top Application Header */}
       <Navbar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={navigateToModule}
         currentUser={currentUser}
         onLogout={handleLogout}
       />
@@ -590,13 +617,18 @@ export default function App() {
           <DashboardView
             sales={sales}
             products={products}
-            cashSession={cashSession ?? EMPTY_CLOSED_CASH_SESSION}
+            cashSession={cashSession}
             currentUser={currentUser}
             notifications={notifications}
-            onNavigate={setActiveTab}
+            isLoading={isLoadingMasterData}
+            error={masterDataError}
+            onRetry={loadMasterData}
+            onNavigate={navigateToModule}
+            onOpenSalesHistory={() => {
+              setOpenSalesHistory(true);
+              setActiveTab('reportes-gestion');
+            }}
             onViewVoucher={handleViewVoucher}
-            onPaySale={handlePaySaleFromDashboard}
-            onOpenStockModal={handleOpenStockModal}
             onOpenCashClosingModal={() => setIsBlindCountModalOpen(true)}
             onMarkNotificationRead={handleMarkNotificationRead}
             onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
@@ -632,7 +664,9 @@ export default function App() {
             onRetry={loadMasterData}
             onOpenCashRegister={handleOpenCashRegister}
             onConfirmPayment={handleConfirmPayment}
-            onOpenBlindCountModal={() => setIsBlindCountModalOpen(true)}
+            onOpenBlindCountModal={handleCloseCashClick}
+            isClosing={isClosingCash}
+            onOpenExpense={() => setIsExpenseModalOpen(true)}
             onViewVoucher={handleViewVoucher}
             onToast={showToast}
           />
@@ -655,9 +689,16 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'graficas-ventas' && canAccessTab(currentUser.role, 'graficas-ventas') && (
+          <Suspense fallback={<LoadingState message="Cargando gráficas de ventas…" />}>
+            <SalesChartsView sales={sales} isLoading={isLoadingMasterData} error={masterDataError} onRetry={loadMasterData} />
+          </Suspense>
+        )}
+
         {activeTab === 'reportes-gestion' && canAccessTab(currentUser.role, 'reportes-gestion') && (
           <ReportsView
             sales={sales}
+            startInSalesHistory={openSalesHistory}
             products={products}
             kardexMovements={kardexMovements}
             cashSession={cashSession ?? EMPTY_CLOSED_CASH_SESSION}
@@ -705,15 +746,34 @@ export default function App() {
         />
       )}
 
-      {can(currentUser.role, 'cash_closing') && (
+      {(isBlindCountModalOpen || isExpenseModalOpen) && can(currentUser.role, 'cash_closing') && (
         <BlindCashCountModal
           session={cashSession}
-          isOpen={isBlindCountModalOpen}
-          onClose={() => setIsBlindCountModalOpen(false)}
-          currentUser={currentUser}
-          onToast={showToast}
+          expenseOnly={isExpenseModalOpen}
+          onClose={() => {
+            setIsBlindCountModalOpen(false);
+            setIsExpenseModalOpen(false);
+          }}
           onCompleteArqueo={handleCompleteArqueo}
+          onRegisterExpense={async (monto, metodo, motivo) => {
+            if (!cashSession) throw new ApiError('No hay una caja activa para registrar la salida.', 400);
+            await cajaService.registrarEgreso(cashSession.id, monto, metodo, motivo);
+            setCashSession((prev) => {
+              if (!prev || prev.id !== cashSession.id) return prev;
+              return metodo === 'EFECTIVO'
+                ? { ...prev, totalOutflows: prev.totalOutflows + monto }
+                : { ...prev, totalSalesBank: prev.totalSalesBank - monto };
+            });
+          }}
         />
+      )}
+
+      {automaticCloseReport && (
+        <Modal isOpen title="Informe de cierre de caja" maxWidthClass="max-w-3xl"
+          onClose={() => setAutomaticCloseReport(null)}
+          footer={<Button onClick={() => setAutomaticCloseReport(null)}>Listo</Button>}>
+          <CashCloseReport report={automaticCloseReport} />
+        </Modal>
       )}
 
       {can(currentUser.role, 'adjust_stock') && (

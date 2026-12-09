@@ -14,15 +14,17 @@ class Response {
             'http://127.0.0.1:5173'
         ];
 
-        if (!empty($origin) && (in_array($origin, $allowedOrigins, true) || preg_match('#^https?://(localhost|127\.0\.0\.1)(:\d+)?$#', $origin))) {
-            header("Access-Control-Allow-Origin: $origin");
-            header("Access-Control-Allow-Credentials: true");
-        } else {
-            header("Access-Control-Allow-Origin: *");
+        if (getenv('APP_ENV') !== 'production') {
+            if (!empty($origin) && (in_array($origin, $allowedOrigins, true) || preg_match('#^https?://(localhost|127\.0\.0\.1)(:\d+)?$#', $origin))) {
+                header("Access-Control-Allow-Origin: $origin");
+                header("Access-Control-Allow-Credentials: true");
+            } else {
+                header("Access-Control-Allow-Origin: *");
+            }
+            header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
+            header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-CSRF-Token");
         }
 
-        header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
-        header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-CSRF-Token");
         header("Content-Type: application/json; charset=UTF-8");
 
         // Si es una petición de preflight OPTIONS, responder con 200 y terminar

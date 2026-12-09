@@ -61,11 +61,15 @@ class CajaController {
         }
 
         $data = Response::getJsonInput();
-        if (!isset($data['monto_fisico_contado'])) {
-            Response::error('El monto físico contado es obligatorio para el cierre (arqueo ciego)', null, 422);
+        $automatico = ($data['modo'] ?? null) === 'SISTEMA';
+        if ($automatico && $usuario['rol_nombre'] !== 'CAJERO') {
+            Response::error('El cierre automático está disponible para el cajero.', null, 403);
+        }
+        if (!$automatico && !is_numeric($data['monto_fisico_contado'] ?? null)) {
+            Response::error('El monto físico contado es obligatorio y debe ser numérico.', null, 422);
         }
 
-        $montoContado = (float)$data['monto_fisico_contado'];
+        $montoContado = $automatico ? null : (float)$data['monto_fisico_contado'];
 
         try {
             $resultado = $this->cajaModel->cerrarCaja($idCaja, $montoContado);
@@ -131,8 +135,11 @@ class CajaController {
         $idUsuario = (int)$usuario['id_usuario'];
         $tipo = (string)($data['tipo'] ?? '');
         $metodo = (string)($data['metodo'] ?? 'EFECTIVO');
-        $monto = (float)($data['monto'] ?? 0);
-        $concepto = (string)($data['concepto'] ?? '');
+        if (!is_numeric($data['monto'] ?? null) || !is_string($data['concepto'] ?? null)) {
+            Response::error('Ingresa un monto válido y el motivo del movimiento.', null, 422);
+        }
+        $monto = (float)$data['monto'];
+        $concepto = $data['concepto'];
 
         try {
             $res = $this->cajaModel->registrarMovimientoManual($idCaja, $idUsuario, $tipo, $metodo, $monto, $concepto);

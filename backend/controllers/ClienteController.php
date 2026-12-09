@@ -30,7 +30,7 @@ class ClienteController {
     }
 
     public function store(): void {
-        Auth::requireRole(['ADMINISTRADOR', 'VENDEDOR', 'CAJERO']);
+        Auth::requireRole(['ADMINISTRADOR', 'CAJERO']);
 
         $data = Response::getJsonInput();
 
@@ -55,7 +55,7 @@ class ClienteController {
     }
 
     public function update(int $id): void {
-        Auth::requireRole(['ADMINISTRADOR', 'VENDEDOR', 'CAJERO']);
+        Auth::requireRole(['ADMINISTRADOR', 'CAJERO']);
 
         $cliente = $this->clienteModel->obtenerPorId($id);
         if (!$cliente) {

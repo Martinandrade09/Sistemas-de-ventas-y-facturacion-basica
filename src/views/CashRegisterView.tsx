@@ -19,6 +19,8 @@ interface CashRegisterViewProps {
     referencia?: string
   ) => Promise<Sale>;
   onOpenBlindCountModal: () => void;
+  isClosing?: boolean;
+  onOpenExpense: () => void;
   onViewVoucher: (sale: Sale) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
@@ -34,6 +36,8 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({
   onOpenCashRegister,
   onConfirmPayment,
   onOpenBlindCountModal,
+  isClosing = false,
+  onOpenExpense,
   onViewVoucher,
   onToast,
 }) => {
@@ -659,14 +663,13 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({
                   <span className="material-symbols-outlined text-[16px]">print</span>
                   <span>Ver Comprobante</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={onOpenBlindCountModal}
+                <a
+                  href="#cash-close-actions"
                   className="py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[16px]">point_of_sale</span>
-                  <span>Ver Registro de Caja</span>
-                </button>
+                  <span>Ir a control de caja</span>
+                </a>
               </div>
             </div>
           )}
@@ -675,7 +678,7 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({
 
       {/* 5. Bottom Action Bar */}
       {isCashOpen && (
-        <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
+        <div id="cash-close-actions" className="scroll-mt-20 p-4 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]">point_of_sale</span>
@@ -683,18 +686,27 @@ export const CashRegisterView: React.FC<CashRegisterViewProps> = ({
             <div>
               <h4 className="font-bold text-slate-900">Control de Cierre y Arqueo de Caja</h4>
               <span className="text-slate-500 text-[11px]">
-                Cierre de turno mediante conteo físico contra saldo esperado en el servidor.
+                {currentUser.role === 'cajero'
+                  ? 'Genera el informe de efectivo esperado, transferencias y egresos del turno.'
+                  : 'Registra el efectivo contado y consulta el informe del turno.'}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            {currentUser.role === 'cajero' && (
+              <button type="button" onClick={onOpenExpense} disabled={isClosing}
+                className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-2 font-bold text-orange-800 disabled:opacity-50">
+                Registrar egreso
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenBlindCountModal}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-sm transition-colors cursor-pointer"
+              disabled={isClosing || isProcessing}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-sm transition-colors cursor-pointer disabled:opacity-50"
             >
-              Cerrar Caja Actual (Arqueo)
+              {isClosing ? 'Cerrando turno…' : 'Cerrar turno y generar informe'}
             </button>
           </div>
         </div>

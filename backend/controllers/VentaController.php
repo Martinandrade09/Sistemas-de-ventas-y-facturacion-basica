@@ -11,42 +11,31 @@ class VentaController {
     }
 
     public function index(): void {
-        $usuario = Auth::requireAuth();
+        Auth::requireAuth();
 
         $estado = $_GET['estado'] ?? null;
         $fecha = $_GET['fecha'] ?? null;
 
-        // Regla RBAC: El Vendedor solo consulta las ventas que le corresponden
-        if ($usuario['rol_nombre'] === 'VENDEDOR') {
-            $idVendedor = (int)$usuario['id_usuario'];
-        } else {
-            // Administrador y Cajero pueden filtrar libremente
-            $idVendedor = isset($_GET['vendedor']) ? (int)$_GET['vendedor'] : null;
-        }
+        $idVendedor = isset($_GET['vendedor']) ? (int)$_GET['vendedor'] : null;
 
         $ventas = $this->ventaModel->listar($estado, $fecha, $idVendedor);
         Response::json(true, 'Ventas listadas correctamente', $ventas);
     }
 
     public function show(int $id): void {
-        $usuario = Auth::requireAuth();
+        Auth::requireAuth();
 
         $venta = $this->ventaModel->obtenerPorId($id);
         if (!$venta) {
             Response::error('Venta no encontrada', null, 404);
         }
 
-        // Si es vendedor, verificar que la venta haya sido creada por él
-        if ($usuario['rol_nombre'] === 'VENDEDOR' && (int)$venta['id_vendedor'] !== (int)$usuario['id_usuario']) {
-            Response::error('Acceso denegado. No tiene autorización para consultar ventas de otros usuarios.', null, 403);
-        }
-
         Response::json(true, 'Venta obtenida correctamente', $venta);
     }
 
     public function crear(): void {
-        // Solo Administrador y Vendedor pueden crear órdenes de venta
-        $usuario = Auth::requireRole(['ADMINISTRADOR', 'VENDEDOR']);
+        // Solo Administrador y Cajero pueden crear órdenes de venta
+        $usuario = Auth::requireRole(['ADMINISTRADOR', 'CAJERO']);
 
         $data = Response::getJsonInput();
 

@@ -342,7 +342,7 @@ class Venta {
 
                 // Si el usuario anulador no tiene caja abierta, buscar cualquier caja abierta
                 if (!$caja) {
-                    $stmtCajaAny = $this->db->query("SELECT * FROM cajas WHERE estado = 'ABIERTA' ORDER BY id_caja DESC LIMIT 1");
+                    $stmtCajaAny = $this->db->query("SELECT * FROM cajas WHERE estado = 'ABIERTA' ORDER BY id_caja DESC LIMIT 1 FOR UPDATE");
                     $caja = $stmtCajaAny->fetch();
                 }
 

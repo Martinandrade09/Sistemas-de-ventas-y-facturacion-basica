@@ -126,23 +126,26 @@ export const createSaleVoidedNotification = (
 
 export const createCashClosingNotification = (
   session: CashSession,
-  difference: number,
-  countedTotal: number,
+  difference: number | null,
+  countedTotal: number | null,
   userName: string
 ): AdminNotification => {
+  const isAutomatic = difference === null;
   const isBalanced = difference === 0;
-  const isSurplus = difference > 0;
+  const isSurplus = difference !== null && difference > 0;
 
   return {
     id: `notif-cash-close-${session.id}-${Date.now()}`,
     category: 'CAJA_CIERRE',
-    severity: isBalanced ? 'success' : isSurplus ? 'warning' : 'critical',
-    title: isBalanced
+    severity: isAutomatic || isBalanced ? 'success' : isSurplus ? 'warning' : 'critical',
+    title: isAutomatic || isBalanced
       ? `Cierre de caja completado · ${session.registerNumber}`
       : isSurplus
       ? `Cierre de caja con sobrante · ${session.registerNumber}`
       : `Alerta de cierre: Faltante en ${session.registerNumber}`,
-    message: isBalanced
+    message: difference === null || countedTotal === null
+      ? 'Turno cerrado con los movimientos del sistema. Conteo físico sin registrar.'
+      : isBalanced
       ? `Arqueo ciego conciliado sin diferencias ($${countedTotal.toLocaleString('es-CO')} COP). Turno cerrado correctamente.`
       : isSurplus
       ? `Arqueo cerrado con sobrante de +$${difference.toLocaleString('es-CO')} COP sobre el saldo teórico (contado: $${countedTotal.toLocaleString('es-CO')} COP).`

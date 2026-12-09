@@ -1,0 +1,8 @@
+[build]
+dockerfilePath = "Dockerfile"
+
+[deploy]
+preDeployCommand = ["php /opt/techpos/deploy/initialize-database.php"]
+healthcheckPath = "/healthz.php"
+healthcheckTimeout = 120
+numReplicas = 1

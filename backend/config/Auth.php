@@ -6,7 +6,7 @@
  * - Sesiones seguras de servidor con cookies HttpOnly, SameSite y Secure.
  * - Regeneración de session_id contra ataques de fijación de sesión.
  * - Destrucción e invalidación completa en logout.
- * - Control de acceso por roles (ADMINISTRADOR, CAJERO, VENDEDOR).
+ * - Control de acceso por roles (ADMINISTRADOR, CAJERO).
  * - Protección contra spoofing de identidades (id_usuario se extrae de la sesión).
  * - Generación y validación de tokens CSRF.
  */
@@ -14,6 +14,7 @@
 require_once __DIR__ . '/Response.php';
 
 class Auth {
+    private const ACTIVE_ROLES = ['ADMINISTRADOR', 'CAJERO'];
     private const SESSION_NAME = 'SISTEMA_VENTAS_SESS';
     private const SESSION_LIFETIME = 86400; // 24 horas
 
@@ -22,7 +23,8 @@ class Auth {
      */
     public static function startSession(): void {
         if (session_status() === PHP_SESSION_NONE) {
-            $isSecure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') 
+            $isSecure = getenv('APP_ENV') === 'production'
+                     || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
                      || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
 
             session_name(self::SESSION_NAME);
@@ -43,12 +45,15 @@ class Auth {
      * Registra al usuario autenticado en la sesión del servidor
      */
     public static function login(array $usuario): void {
+        $rolNombre = strtoupper(trim((string)($usuario['rol_nombre'] ?? '')));
+        if (!in_array($rolNombre, self::ACTIVE_ROLES, true)) {
+            Response::error('El rol de esta cuenta no tiene acceso al sistema.', null, 403);
+        }
+
         self::startSession();
 
         // Prevenir ataques de fijación de sesión regenerando el ID
         session_regenerate_id(true);
-
-        $rolNombre = strtoupper(trim((string)($usuario['rol_nombre'] ?? '')));
 
         $_SESSION['usuario'] = [
             'id_usuario' => (int)$usuario['id_usuario'],
@@ -95,6 +100,11 @@ class Auth {
             return false;
         }
 
+        if (!in_array($_SESSION['usuario']['rol_nombre'] ?? null, self::ACTIVE_ROLES, true)) {
+            self::logout();
+            return false;
+        }
+
         // Control de expiración de sesión por inactividad
         if (isset($_SESSION['login_time']) && (time() - $_SESSION['login_time'] > self::SESSION_LIFETIME)) {
             self::logout();
@@ -123,7 +133,7 @@ class Auth {
     }
 
     /**
-     * Retorna el nombre de rol normalizado (ADMINISTRADOR, CAJERO, VENDEDOR) o null
+     * Retorna el nombre de rol normalizado (ADMINISTRADOR, CAJERO) o null
      */
     public static function role(): ?string {
         $u = self::user();

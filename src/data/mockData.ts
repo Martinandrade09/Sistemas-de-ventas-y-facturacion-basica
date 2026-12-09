@@ -18,14 +18,6 @@ export const INITIAL_USERS: User[] = [
     code: 'POS_CASH',
     username: 'andres.ruiz',
   },
-  {
-    id: 'VEN-019',
-    name: 'Laura Gómez',
-    role: 'vendedor',
-    roleLabel: 'Vendedora de Mostrador',
-    code: 'SALES_OP',
-    username: 'laura.gomez',
-  },
 ];
 
 export const INITIAL_PRODUCTS: Product[] = [
@@ -187,7 +179,6 @@ export const INITIAL_SALES: Sale[] = [
     time: '11:15 AM',
     customer: INITIAL_CUSTOMERS[1],
     vendorName: 'J. Valencia',
-    vendorRole: 'Vendedor',
     items: [
       {
         productId: 1,
@@ -225,7 +216,6 @@ export const INITIAL_SALES: Sale[] = [
     time: '10:50 AM',
     customer: INITIAL_CUSTOMERS[3],
     vendorName: 'Ana Torres (Salón B)',
-    vendorRole: 'Vendedora',
     items: [
       {
         productId: 2,
@@ -249,7 +239,6 @@ export const INITIAL_SALES: Sale[] = [
     time: '10:48 AM',
     customer: INITIAL_CUSTOMERS[0],
     vendorName: 'Juan Pérez (Punto Mostrador)',
-    vendorRole: 'Vendedor',
     items: [
       {
         productId: 1,
@@ -273,7 +262,6 @@ export const INITIAL_SALES: Sale[] = [
     time: '09:30 AM',
     customer: INITIAL_CUSTOMERS[2],
     vendorName: 'C. Mendoza (Admin)',
-    vendorRole: 'Administrador',
     items: [
       {
         productId: 1,
@@ -309,7 +297,6 @@ export const INITIAL_SALES: Sale[] = [
     time: '09:05 AM',
     customer: INITIAL_CUSTOMERS[4],
     vendorName: 'A. Quintero',
-    vendorRole: 'Vendedor',
     items: [
       {
         productId: 4,
@@ -333,7 +320,6 @@ export const INITIAL_SALES: Sale[] = [
     time: '08:45 AM',
     customer: INITIAL_CUSTOMERS[5],
     vendorName: 'J. Valencia',
-    vendorRole: 'Vendedor',
     items: [
       {
         productId: 3,

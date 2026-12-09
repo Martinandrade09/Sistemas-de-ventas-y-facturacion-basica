@@ -1,314 +1,288 @@
-import React, { useState, useEffect } from 'react';
-import { CashSession, User } from '../types';
-import { CloseCashResult } from '../services/api/cajaService';
-import { ApiError } from '../services/api/httpClient';
+import { useRef, useState } from 'react';
+import { ArrowDownCircle, Banknote, Building2, CircleCheck, ClipboardList } from 'lucide-react';
+import { Modal } from '../components/ui';
+import type { CloseCashResult } from '../services/api/cajaService';
+import type { CashSession } from '../types';
+
+type PaymentMethod = 'EFECTIVO' | 'TRANSFERENCIA';
 
 interface BlindCashCountModalProps {
   session: CashSession | null;
-  isOpen: boolean;
   onClose: () => void;
-  currentUser: User;
-  onToast: (msg: string, isError?: boolean) => void;
-  onCompleteArqueo?: (countedTotal: number) => Promise<CloseCashResult>;
+  onCompleteArqueo: (countedTotal: number) => Promise<CloseCashResult>;
+  onRegisterExpense: (monto: number, metodo: PaymentMethod, motivo: string) => Promise<void>;
+  expenseOnly?: boolean;
 }
 
-const ZERO_COUNTS: { [key: string]: number } = {
-  b100k: 0,
-  b50k: 0,
-  b20k: 0,
-  b10k: 0,
-  b5k: 0,
-  b2k: 0,
-  m1000: 0,
-  m500: 0,
-  m200: 0,
-  m100: 0,
-  m50: 0,
-};
+const denominations = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50];
+const cop = new Intl.NumberFormat('es-CO', {
+  style: 'currency', currency: 'COP', minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
+const amountLimit = 9999999999.99;
+const field = 'w-full min-h-10 rounded-lg border border-border-subtle bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60';
+const primaryButton = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50';
+const secondaryButton = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-border-subtle bg-white px-4 text-sm font-semibold text-navy hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50';
 
-export const BlindCashCountModal: React.FC<BlindCashCountModalProps> = ({
-  session,
-  isOpen,
-  onClose,
-  currentUser,
-  onToast,
-  onCompleteArqueo,
-}) => {
-  const [counts, setCounts] = useState<{ [key: string]: number }>(ZERO_COUNTS);
-  const [revealExpected, setRevealExpected] = useState(false);
-  const [isClosing, setIsClosing] = useState(false);
+export function CashCloseReport({ report }: { report: CloseCashResult }) {
+  const statusText = {
+    CUADRADO: { label: 'Caja cuadrada', color: 'bg-status-success-bg text-status-success' },
+    SOBRANTE: { label: 'Sobrante', color: 'bg-status-warning-bg text-status-warning' },
+    FALTANTE: { label: 'Faltante', color: 'bg-status-danger-bg text-status-danger' },
+    SIN_CONTEO: { label: 'Cierre automático', color: 'bg-blue-50 text-navy' },
+  }[report.estadoArqueo];
+  const breakdown = [
+    ['Saldo de apertura', report.saldoInicial, null],
+    ['Ingresos', report.efectivo.ingresos, report.transferencias.ingresos],
+    ['Egresos', -report.efectivo.egresos, -report.transferencias.egresos],
+    ['Devoluciones', -report.efectivo.devoluciones, -report.transferencias.devoluciones],
+    ['Total esperado', report.saldoEsperado, report.transferencias.neto],
+  ] as const;
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setCounts(ZERO_COUNTS);
-    setRevealExpected(false);
-    setIsClosing(false);
-  }, [isOpen]);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-blue-50 px-4 py-3">
+        <div>
+          <p className="text-sm font-semibold text-navy">{report.numeroCaja} · {report.cajero}</p>
+          <p className="mt-0.5 text-xs text-text-muted">Apertura {report.apertura} · Cierre {report.cierre}</p>
+        </div>
+        <p className="text-sm font-semibold text-navy">
+          {report.ventasCobradas} {report.ventasCobradas === 1 ? 'venta cobrada' : 'ventas cobradas'} · {cop.format(report.totalVentas)} COP
+        </p>
+      </div>
 
-  if (!isOpen || !session) return null;
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border border-blue-200 p-3">
+          <p className="flex items-center gap-2 text-xs font-semibold text-brand-hover"><Banknote size={16} aria-hidden="true" /> Efectivo esperado</p>
+          <p className="mt-1 break-words text-lg font-bold text-navy tabular-nums">{cop.format(report.saldoEsperado)}</p>
+          {report.montoContado !== null && (
+            <p className="text-xs text-text-muted">Efectivo contado {cop.format(report.montoContado)}</p>
+          )}
+        </div>
+        <div className="rounded-xl border border-blue-200 p-3">
+          <p className="flex items-center gap-2 text-xs font-semibold text-brand-hover"><Building2 size={16} aria-hidden="true" /> Transferencias netas</p>
+          <p className="mt-1 break-words text-lg font-bold text-navy tabular-nums">{cop.format(report.transferencias.neto)}</p>
+        </div>
+        <div className={'rounded-xl p-3 ' + statusText.color}>
+          <p className="text-xs font-semibold">{statusText.label}</p>
+          {report.diferencia === null ? (
+            <p className="mt-1 text-sm font-medium">Conteo físico sin registrar</p>
+          ) : (
+            <>
+              <p className="mt-1 break-words text-lg font-bold tabular-nums">{cop.format(report.diferencia)}</p>
+              <p className="text-xs">Diferencia de efectivo</p>
+            </>
+          )}
+        </div>
+      </div>
 
-  const expectedCash = session.openingBalance + session.totalSalesCash - session.totalOutflows - session.totalRefunds;
+      <section aria-labelledby="cash-close-breakdown">
+        <h3 id="cash-close-breakdown" className="mb-2 text-sm font-bold text-navy">Movimientos del turno</h3>
+        <div className="overflow-x-auto rounded-xl border border-border-subtle">
+          <table aria-labelledby="cash-close-breakdown" className="w-full whitespace-nowrap text-sm tabular-nums">
+            <thead className="bg-app-bg text-xs text-text-muted">
+              <tr>
+                <th scope="col" className="px-3 py-2.5 text-left">Concepto</th>
+                <th scope="col" className="px-3 py-2.5 text-right">Efectivo</th>
+                <th scope="col" className="px-3 py-2.5 text-right">Transferencias</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-subtle">
+              {breakdown.map(([label, cash, bank]) => (
+                <tr key={label} className={label === 'Total esperado' ? 'bg-blue-50 font-semibold text-navy' : ''}>
+                  <th scope="row" className="px-3 py-2 text-left font-medium">{label}</th>
+                  <td className="px-3 py-2 text-right">{cop.format(cash === 0 ? 0 : cash)}</td>
+                  <td className="px-3 py-2 text-right">{bank === null ? '—' : cop.format(bank === 0 ? 0 : bank)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-  const denominationValues: { key: string; label: string; value: number; type: 'billete' | 'moneda' }[] = [
-    { key: 'b100k', label: '$100,000', value: 100000, type: 'billete' },
-    { key: 'b50k', label: '$50,000', value: 50000, type: 'billete' },
-    { key: 'b20k', label: '$20,000', value: 20000, type: 'billete' },
-    { key: 'b10k', label: '$10,000', value: 10000, type: 'billete' },
-    { key: 'b5k', label: '$5,000', value: 5000, type: 'billete' },
-    { key: 'b2k', label: '$2,000', value: 2000, type: 'billete' },
-    { key: 'm1000', label: '$1,000', value: 1000, type: 'moneda' },
-    { key: 'm500', label: '$500', value: 500, type: 'moneda' },
-    { key: 'm200', label: '$200', value: 200, type: 'moneda' },
-    { key: 'm100', label: '$100', value: 100, type: 'moneda' },
-    { key: 'm50', label: '$50', value: 50, type: 'moneda' },
-  ];
+      <section aria-labelledby="cash-close-expenses">
+        <h3 id="cash-close-expenses" className="mb-2 text-sm font-bold text-navy">Salidas de dinero y sus motivos</h3>
+        {report.salidas.length > 0 ? (
+          <ul className="divide-y divide-border-subtle rounded-xl border border-border-subtle">
+            {report.salidas.map((salida) => (
+              <li key={salida.id} className="flex flex-wrap justify-between gap-x-3 gap-y-1 px-3 py-2.5">
+                <div className="min-w-0 flex-1 break-words">
+                  <p className="text-sm font-semibold text-text-main">{salida.motivo}</p>
+                  <p className="text-xs text-text-muted">
+                    {salida.tipo === 'EGRESO' ? 'Egreso' : 'Devolución'} · {salida.metodo === 'EFECTIVO' ? 'Efectivo' : 'Transferencia'} · {salida.fecha} · {salida.responsable}
+                  </p>
+                </div>
+                <span className="text-sm font-semibold text-status-danger tabular-nums">{cop.format(-salida.monto)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-sm text-text-muted">El turno terminó sin egresos ni devoluciones.</p>}
+      </section>
+    </div>
+  );
+}
 
-  const totalCalculated = denominationValues.reduce((sum, item) => {
-    return sum + (counts[item.key] || 0) * item.value;
-  }, 0);
+export function BlindCashCountModal({ session, onClose, onCompleteArqueo, onRegisterExpense, expenseOnly = false }: BlindCashCountModalProps) {
+  const [initialSession] = useState(session);
+  const [report, setReport] = useState<CloseCashResult | null>(null);
+  const [counted, setCounted] = useState('');
+  const [counts, setCounts] = useState<Record<number, number>>({});
+  const [showExpense, setShowExpense] = useState(expenseOnly);
+  const [expense, setExpense] = useState({ monto: '', metodo: 'EFECTIVO' as PaymentMethod, motivo: '' });
+  const [expenseSaved, setExpenseSaved] = useState(false);
+  const [busy, setBusy] = useState<'closing' | 'expense' | null>(null);
+  const [error, setError] = useState('');
+  const submitting = useRef(false);
 
-  const difference = totalCalculated - expectedCash;
+  if (!initialSession) return null;
 
-  const handleCountChange = (key: string, val: number) => {
-    setCounts((prev) => ({
-      ...prev,
-      [key]: Math.max(0, val),
-    }));
+  const handleClose = () => {
+    if (!submitting.current) onClose();
   };
 
-  const handleFinishArqueo = async () => {
-    if (isClosing || !onCompleteArqueo) return;
-    setIsClosing(true);
+  const setDenominationCount = (denomination: number, value: string) => {
+    const count = Number(value);
+    if (!Number.isSafeInteger(count) || count < 0 || count > Math.floor(amountLimit / denomination)) return;
+    const next = { ...counts, [denomination]: count };
+    const total = denominations.reduce((sum, item) => sum + item * (next[item] ?? 0), 0);
+    setCounts(next);
+    setCounted(String(total));
+  };
+
+  const saveExpense = async () => {
+    const motivo = expense.motivo.trim();
+    if (submitting.current) return;
+    if (!motivo) {
+      setError('Escribe el motivo de la salida de dinero.');
+      return;
+    }
+    submitting.current = true;
+    setBusy('expense');
+    setError('');
     try {
-      const result = await onCompleteArqueo(totalCalculated);
-      if (result.estadoArqueo === 'CUADRADO') {
-        onToast('Caja cerrada y arqueo cuadrado sin diferencias ($0 COP).', false);
-      } else if (result.estadoArqueo === 'SOBRANTE') {
-        onToast(`Caja cerrada con SOBRANTE de +$${result.diferencia.toLocaleString('es-CO')} COP.`, false);
-      } else {
-        onToast(`Caja cerrada con FALTANTE de -$${Math.abs(result.diferencia).toLocaleString('es-CO')} COP.`, true);
-      }
-      onClose();
+      await onRegisterExpense(Number(expense.monto), expense.metodo, motivo);
+      setExpenseSaved(true);
+      setExpense({ monto: '', metodo: 'EFECTIVO', motivo: '' });
+      setShowExpense(false);
     } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-          ? err.message
-          : 'No fue posible cerrar la caja.';
-      onToast(msg, true);
+      setError(err instanceof Error ? err.message : 'No fue posible registrar el egreso.');
     } finally {
-      setIsClosing(false);
+      submitting.current = false;
+      setBusy(null);
+    }
+  };
+
+  const closeCash = async () => {
+    if (submitting.current || showExpense || counted.trim() === '') return;
+    submitting.current = true;
+    setBusy('closing');
+    setError('');
+    try {
+      setReport(await onCompleteArqueo(Number(counted)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No fue posible cerrar la caja.');
+    } finally {
+      submitting.current = false;
+      setBusy(null);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-3xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col my-6 animate-in fade-in zoom-in-95 duration-150">
-        {/* Header Strip */}
-        <div className="p-5 bg-slate-900 text-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
-              <span className="material-symbols-outlined text-[24px]">point_of_sale</span>
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-bold text-base text-white">
-                  Arqueo Físico de Gaveta (Control de Cuadre Ciego)
-                </h3>
-              </div>
-              <p className="text-xs text-slate-400">
-                {session.registerNumber} · {session.turnName} · Cajero: {session.cashier}
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[20px]">close</span>
+    <Modal isOpen onClose={handleClose} maxWidthClass="max-w-3xl"
+      title={report ? 'Informe de cierre de caja' : expenseOnly ? 'Registrar egreso de caja' : 'Cierre de caja'}
+      subtitle={report ? undefined : initialSession.registerNumber + ' · ' + initialSession.cashier}
+      footer={report || expenseOnly ? (
+        <button type="button" onClick={handleClose} disabled={busy !== null} className={primaryButton}>Listo</button>
+      ) : (
+        <>
+          <button type="button" onClick={handleClose} disabled={busy !== null} className={secondaryButton}>Cancelar</button>
+          <button form="cash-close-form" type="submit" disabled={busy !== null || showExpense || counted === ''} className={primaryButton}>
+            {busy === 'closing' ? 'Cerrando caja…' : 'Confirmar y ver informe'}
           </button>
-        </div>
+        </>
+      )}>
+      {report ? <CashCloseReport report={report} /> : (
+        <div className="space-y-4">
+          {!expenseOnly && <p className="rounded-xl bg-blue-50 px-4 py-3 text-sm text-navy">
+            Registra el efectivo que contaste en la gaveta. Al confirmar, TechPOS calculará los saldos del turno y mostrará si hubo faltante o sobrante.
+          </p>}
+          {error && <p role="alert" className="rounded-lg bg-status-danger-bg px-3 py-2 text-sm text-status-danger">{error}</p>}
 
-        {/* Modal Body */}
-        <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto text-slate-800">
-          {/* Principle explanation */}
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 flex items-start gap-2.5">
-            <span className="material-symbols-outlined text-blue-600 text-[20px] shrink-0 mt-0.5">
-              visibility_off
-            </span>
-            <div>
-              <strong className="text-slate-900">Principio de Arqueo Ciego:</strong> Para prevenir sesgos en el conteo de efectivo, el cajero declara físicamente cada denominación de billetes y monedas antes de compararlo con el saldo esperado del turno.
-            </div>
-          </div>
-
-          {/* Denominations Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Billetes */}
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[16px] text-emerald-600">payments</span>
-                Billetes en Gaveta
-              </span>
-              <div className="space-y-2">
-                {denominationValues
-                  .filter((d) => d.type === 'billete')
-                  .map((d) => (
-                    <div key={d.key} className="flex items-center justify-between text-xs bg-white p-2 rounded-lg border border-slate-200">
-                      <span className="font-bold text-slate-800 w-20">{d.label}</span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleCountChange(d.key, (counts[d.key] || 0) - 1)}
-                          className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 font-bold flex items-center justify-center text-slate-700 cursor-pointer"
-                        >
-                          -
-                        </button>
-                        <input
-                          type="number"
-                          min={0}
-                          value={counts[d.key] || 0}
-                          onChange={(e) => handleCountChange(d.key, parseInt(e.target.value) || 0)}
-                          className="w-12 text-center font-mono font-bold border border-slate-300 rounded px-1 py-0.5 text-slate-900"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleCountChange(d.key, (counts[d.key] || 0) + 1)}
-                          className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 font-bold flex items-center justify-center text-slate-700 cursor-pointer"
-                        >
-                          +
-                        </button>
-                      </div>
-                      <span className="font-mono text-slate-600 w-28 text-right font-medium">
-                        ${((counts[d.key] || 0) * d.value).toLocaleString('es-CO')}
-                      </span>
-                    </div>
-                  ))}
+          {!expenseOnly && <form id="cash-close-form" onSubmit={(event) => { event.preventDefault(); void closeCash(); }} className="space-y-3">
+            <label className="grid gap-1 text-sm font-semibold text-navy">
+              Efectivo contado en COP
+              <input type="number" inputMode="decimal" min="0" max={amountLimit} step="0.01" required autoFocus
+                value={counted} onChange={(event) => setCounted(event.target.value)} disabled={busy !== null}
+                placeholder="0" className={field} />
+            </label>
+            <details className="rounded-xl border border-border-subtle p-3">
+              <summary className="cursor-pointer text-sm font-semibold text-brand-hover">Calcular por billetes y monedas</summary>
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {denominations.map((value) => (
+                  <label key={value} className="grid gap-1 text-xs font-semibold text-navy">
+                    {cop.format(value)}
+                    <input type="number" inputMode="numeric" min="0" step="1" value={counts[value] ?? ''}
+                      placeholder="0" disabled={busy !== null} className={field}
+                      onChange={(event) => setDenominationCount(value, event.target.value)} />
+                  </label>
+                ))}
               </div>
-            </div>
+            </details>
+          </form>}
 
-            {/* Monedas */}
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[16px] text-amber-600">monetization_on</span>
-                Monedas en Gaveta
-              </span>
-              <div className="space-y-2">
-                {denominationValues
-                  .filter((d) => d.type === 'moneda')
-                  .map((d) => (
-                    <div key={d.key} className="flex items-center justify-between text-xs bg-white p-2 rounded-lg border border-slate-200">
-                      <span className="font-bold text-slate-800 w-20">{d.label}</span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleCountChange(d.key, (counts[d.key] || 0) - 1)}
-                          className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 font-bold flex items-center justify-center text-slate-700 cursor-pointer"
-                        >
-                          -
-                        </button>
-                        <input
-                          type="number"
-                          min={0}
-                          value={counts[d.key] || 0}
-                          onChange={(e) => handleCountChange(d.key, parseInt(e.target.value) || 0)}
-                          className="w-12 text-center font-mono font-bold border border-slate-300 rounded px-1 py-0.5 text-slate-900"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleCountChange(d.key, (counts[d.key] || 0) + 1)}
-                          className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 font-bold flex items-center justify-center text-slate-700 cursor-pointer"
-                        >
-                          +
-                        </button>
-                      </div>
-                      <span className="font-mono text-slate-600 w-28 text-right font-medium">
-                        ${((counts[d.key] || 0) * d.value).toLocaleString('es-CO')}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Arqueo Comparison Section */}
-          <div className="p-5 rounded-xl bg-slate-900 text-white flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="space-y-1 text-center sm:text-left">
-              <span className="text-xs text-slate-400 uppercase tracking-wider block">
-                Total Físico Conteo Gaveta
-              </span>
-              <span className="text-3xl font-extrabold font-mono text-emerald-400">
-                ${totalCalculated.toLocaleString('es-CO')}{' '}
-                <span className="text-xs text-slate-400 font-normal">COP</span>
-              </span>
-            </div>
-
-            <div className="flex flex-col items-center sm:items-end gap-1.5">
-              {!revealExpected ? (
-                <button
-                  type="button"
-                  onClick={() => setRevealExpected(true)}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
-                >
-                  <span className="material-symbols-outlined text-[16px]">verified</span>
-                  <span>Verificar contra Saldo Teórico del Sistema</span>
-                </button>
-              ) : (
-                <div className="text-right space-y-1">
-                  <span className="text-xs text-slate-400 block">
-                    Saldo Teórico Sistema: <strong>${expectedCash.toLocaleString('es-CO')} COP</strong>
-                  </span>
-                  <div
-                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold ${
-                      difference === 0
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                        : difference > 0
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                        : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[16px]">
-                      {difference === 0 ? 'check_circle' : difference > 0 ? 'trending_up' : 'warning'}
-                    </span>
-                    <span>
-                      {difference === 0
-                        ? 'CUADRE PERFECTO: $0 COP'
-                        : difference > 0
-                        ? `SOBRANTE: +$${difference.toLocaleString('es-CO')} COP`
-                        : `FALTANTE: -$${Math.abs(difference).toLocaleString('es-CO')} COP`}
-                    </span>
-                  </div>
-                </div>
+          <section aria-labelledby="cash-expense-title" className="rounded-xl border border-orange-200 bg-orange-50 p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 id="cash-expense-title" className="flex items-center gap-2 text-sm font-bold text-navy">
+                <ArrowDownCircle size={18} className="text-status-warning" aria-hidden="true" /> Salidas de dinero
+              </h3>
+              {!showExpense && (
+                <button type="button" disabled={busy !== null} onClick={() => {
+                  setShowExpense(true); setExpenseSaved(false); setError('');
+                }} className={secondaryButton}>Registrar egreso</button>
               )}
             </div>
-          </div>
+            {expenseSaved && <p role="status" className="mt-2 flex items-center gap-2 text-sm text-status-success">
+              <CircleCheck size={16} aria-hidden="true" /> Egreso guardado. Se incluirá en el informe del turno.
+            </p>}
+            {showExpense && (
+              <form onSubmit={(event) => { event.preventDefault(); void saveExpense(); }} className="mt-3 space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1 text-xs font-semibold text-navy">
+                    Monto en COP
+                    <input type="number" inputMode="decimal" min="0.01" max={amountLimit} step="0.01" required
+                      disabled={busy !== null} value={expense.monto} className={field}
+                      onChange={(event) => setExpense({ ...expense, monto: event.target.value })} />
+                  </label>
+                  <label className="grid gap-1 text-xs font-semibold text-navy">
+                    Medio de salida
+                    <select value={expense.metodo} disabled={busy !== null} className={field}
+                      onChange={(event) => setExpense({ ...expense, metodo: event.target.value as PaymentMethod })}>
+                      <option value="EFECTIVO">Efectivo</option>
+                      <option value="TRANSFERENCIA">Transferencia</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="grid gap-1 text-xs font-semibold text-navy">
+                  Motivo del egreso
+                  <textarea rows={2} required maxLength={255} disabled={busy !== null} value={expense.motivo}
+                    placeholder="Ej. Pago del domicilio de la orden 018"
+                    onChange={(event) => setExpense({ ...expense, motivo: event.target.value })} className={field} />
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {!expenseOnly && <button type="button" disabled={busy !== null} onClick={() => { setShowExpense(false); setError(''); }} className={secondaryButton}>
+                    Volver al cierre
+                  </button>}
+                  <button type="submit" disabled={busy !== null} className={primaryButton}>
+                    {busy === 'expense' ? 'Guardando…' : 'Guardar egreso'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+          <p className="flex items-center gap-2 text-xs text-text-muted">
+            <ClipboardList size={15} aria-hidden="true" /> El informe incluye los movimientos registrados desde la apertura de este turno.
+          </p>
         </div>
-
-        {/* Footer Actions */}
-        <div className="bg-slate-50 border-t border-slate-200 px-6 py-4 flex items-center justify-between text-xs">
-          <span className="text-slate-500">
-            Responsable: <strong>{currentUser.name}</strong> ({currentUser.roleLabel})
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isClosing}
-              className="px-4 py-2 bg-white text-slate-700 font-semibold rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={handleFinishArqueo}
-              disabled={isClosing}
-              className="px-5 py-2 bg-slate-900 hover:bg-blue-600 disabled:opacity-50 text-white font-bold rounded-lg transition-colors shadow-sm cursor-pointer"
-            >
-              {isClosing ? 'Cerrando caja...' : 'Confirmar Cierre de Caja'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+      )}
+    </Modal>
   );
-};
+}

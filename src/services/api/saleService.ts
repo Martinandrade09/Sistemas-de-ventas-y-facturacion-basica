@@ -123,7 +123,6 @@ export const mapBackendSale = (dto: BackendSaleDTO): Sale => {
       status: 'ACTIVO',
     },
     vendorName: String(dto.vendedor_nombre),
-    vendorRole: 'VENDEDOR',
     items: Array.isArray(dto.items) ? dto.items.map(mapBackendSaleItem) : [],
     subtotalNeto: total,
     iva: 0,

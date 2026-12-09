@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'cajero' | 'vendedor';
+export type Role = 'admin' | 'cajero';
 
 export interface User {
   id: string;
@@ -71,7 +71,6 @@ export interface Sale {
   time: string;
   customer: Customer;
   vendorName: string;
-  vendorRole: string;
   items: SaleItem[];
   subtotalNeto: number;
   iva: number;
